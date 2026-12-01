@@ -1,4 +1,4 @@
-﻿// Headless visual smoke check of our local app. No user browser/profile is accessed.
+// Headless visual smoke check of our local app. No user browser/profile is accessed.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process');
 const APP_ORIGIN=process.env.APP_ORIGIN||'http://127.0.0.1:8080';
 const PREVIEW_DIR=process.env.PREVIEW_OUTPUT_DIR||__dirname;fs.mkdirSync(PREVIEW_DIR,{recursive:true});
@@ -45,7 +45,7 @@ async function main(){
    const ready=await evaluate('({ready:Dancer3D.ready,error:Dancer3D.error,loaded:Dancer3D.loaded,diagnostics:Dancer3D.diagnostics.map(({id,autoRig,bones,footHeight})=>({id,autoRig,bones,footHeight}))})');
    if(!ready.ready)throw Error(JSON.stringify(ready));
    if(!await evaluate('Dancer3D.actors.every(a=>a.handRange.max-a.handRange.min>80)'))throw Error('A dancer did not perform wide overhead-to-hip gestures across the full cycle');
-   if(!await evaluate('Dancer3D.choreography==="club-8count-1"'))throw Error('The browser loaded outdated dancer choreography');
+   if(!await evaluate('Dancer3D.choreography==="club-rave-2"'))throw Error('The browser loaded outdated dancer choreography');
    const presetNotes=await evaluate('({ids:state.dancers.gifts.map(g=>g.giftId),names:state.dancers.gifts.map(g=>g.name),note:document.getElementById("dancerGiftNoteList").textContent})');
    if(JSON.stringify(presetNotes.ids)!==JSON.stringify(['5487','7412','8635','10961','19445'])||!presetNotes.names.every(name=>presetNotes.note.includes(name)))throw Error('Default five-coin gifts did not appear in the LIVE notes');
    const result=await evaluate(`(()=>{

@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 const http=require("http"),fs=require("fs"),path=require("path");
 const {ClubState,AVATAR_HOST}=require("./engine");
 const {TikfinityBridge}=require("./tikfinity-bridge"),{SourceMonitor}=require("./source-monitor");
@@ -7,10 +7,21 @@ const PORT=Number(process.env.PORT)||8080, ROOT=__dirname, STATE_FILE=path.join(
 let saved={};
 try{saved=JSON.parse(fs.readFileSync(STATE_FILE,"utf8").replace(/^\uFEFF/,""));}catch(e){if(e.code!=="ENOENT")console.warn("Khong doc duoc live-state.json; tao phien moi:",e.message);}
 const club=new ClubState(saved), clients=new Set();
-let saveTimer=null,broadcastTimer=null;
-const sourceMonitor=new SourceMonitor(),bridge=new TikfinityBridge({club,onChange:broadcast,onAccepted:persist});
-function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{try{fs.writeFileSync(STATE_FILE+".tmp",JSON.stringify(club.save()));fs.renameSync(STATE_FILE+".tmp",STATE_FILE);}catch(e){console.error("Khong luu duoc diem:",e.message);}},700);}
-function snapshot(){return {...club.snapshot(),version:"18.8",features:{dancers3D:true,selectedSword:true,handProps:true,characterCount:require("./character-catalog").count},tikfinity:bridge.health.connected,connection:bridge.snapshot(),sources:sourceMonitor.snapshot()};}
+let saveTimer=null,broadcastTimer=null,broadcastDue=0,saving=false,saveAgain=false;
+const sourceMonitor=new SourceMonitor(),bridge=new TikfinityBridge({club,
+  // Accepted likes coalesce within one stage frame; packets that change nothing on stage
+  // (member, roomuser, ignored chat, gift-streak frames) only refresh diagnostics once a second.
+  onChange:(urgent,accepted=true)=>broadcast(urgent,accepted?33:1000),
+  onAccepted:user=>{persist();const src=user&&club.users.get(user.id)?.avatar;if(src)loadAvatar(src);}});
+// Async write so a save never blocks the event loop while TikFinity packets are arriving.
+function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(writeState,700);}
+async function writeState(){
+  if(saving){saveAgain=true;return;}saving=true;
+  try{await fs.promises.writeFile(STATE_FILE+".tmp",JSON.stringify(club.save()));await fs.promises.rename(STATE_FILE+".tmp",STATE_FILE);}
+  catch(e){console.error("Khong luu duoc diem:",e.message);}
+  finally{saving=false;if(saveAgain){saveAgain=false;persist();}}
+}
+function snapshot(){return {...club.snapshot(),version:"18.9",features:{dancers3D:true,selectedSword:true,handProps:true,characterCount:require("./character-catalog").count},tikfinity:bridge.health.connected,connection:bridge.snapshot(),sources:sourceMonitor.snapshot()};}
 // TikTok profile pictures are fetched here so the stage canvas stays same-origin.
 // Only URLs the engine already accepted from TikFinity (TikTok CDNs) are fetched.
 const avatarCache=new Map(),avatarPending=new Map();
@@ -42,16 +53,22 @@ async function serveAvatar(res,id){
   res.writeHead(200,{"Content-Type":hit.type,"Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"});res.end(hit.data);
 }
 function send(res){res.write(`data: ${JSON.stringify(snapshot())}\n\n`);}
-function flushBroadcast(){broadcastTimer=null;const data=`data: ${JSON.stringify(snapshot())}\n\n`;for(const res of clients){if(res.writableLength>1e6){res.destroy();clients.delete(res);}else res.write(data);}}
-function broadcast(urgent=false){if(urgent){clearTimeout(broadcastTimer);flushBroadcast();return;}if(!broadcastTimer)broadcastTimer=setTimeout(flushBroadcast,70);}
+function flushBroadcast(){clearTimeout(broadcastTimer);broadcastTimer=null;broadcastDue=0;const data=`data: ${JSON.stringify(snapshot())}\n\n`;for(const res of clients){if(res.writableLength>1e6){res.destroy();clients.delete(res);}else res.write(data);}}
+function broadcast(urgent=false,delay=70){
+  if(urgent){flushBroadcast();return;}
+  // Keep the earliest pending deadline: a fast event pulls a slow diagnostics refresh forward.
+  const due=Date.now()+delay;if(broadcastTimer&&broadcastDue<=due)return;
+  clearTimeout(broadcastTimer);broadcastDue=due;broadcastTimer=setTimeout(flushBroadcast,delay);
+}
 const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/camera.js":"camera.js","/wing-catalog.js":"wing-catalog.js","/assets/fantasy-wings-extra.png":"assets/fantasy-wings-extra.png","/assets/stage-dancers.png":"assets/stage-dancers.png","/style.css":"style.css","/wings.css":"wings.css","/assets/fantasy-wings.png":"assets/fantasy-wings.png","/dance-controls.css":"dance-controls.css","/assets/meme-heads.png":"assets/meme-heads.png"};
 files["/assets/stage-dancers-roll.png"]="assets/stage-dancers-roll.png";
 files["/sword-catalog.js"]="sword-catalog.js";for(const sword of require("./sword-catalog").tiers)files["/assets/swords/"+sword.image]="assets/swords/"+sword.image;files["/firework-catalog.js"]="firework-catalog.js";
 files["/character-catalog.js"]="character-catalog.js";
+files["/christmas-decor.js"]="christmas-decor.js";
 for(const file of ["dancer-catalog.js","dancer-controls.js","dancers-3d.js","dancer-expression.js","dancers.css"])files["/"+file]=file;
 for(const file of ["three.module.js","three.core.js","GLTFLoader.js","BufferGeometryUtils.js","SkeletonUtils.js"])files["/vendor/three/"+file]="vendor/three/"+file;
 for(const model of require("./dancer-catalog").models)files["/model_3d/Nam/"+model.file]="model_3d/Nam/"+model.file;
-for(const file of ["reference-402b.mp3","reference-402b-motion.json"])files["/assets/dance/"+file]="assets/dance/"+file;
+files["/assets/dance/reference-402b.mp3"]="assets/dance/reference-402b.mp3";
 for(const character of require("./character-catalog").characters)if(character.asset)files["/assets/characters/"+character.asset]="assets/characters/"+character.asset;
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".png":"image/png",".glb":"model/gltf-binary",".mp3":"audio/mpeg",".json":"application/json; charset=utf-8"};
 const server=http.createServer(async(req,res)=>{

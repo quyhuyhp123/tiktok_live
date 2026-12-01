@@ -37,6 +37,8 @@ class ClubState {
     if(!["clear","full"].includes(this.settings.broadcastMode))this.settings.broadcastMode="clear";
     if(!["mixed","none","all"].includes(this.settings.handProps))this.settings.handProps="mixed";
     this.settings.idleCleanup=this.settings.idleCleanup!==false;
+    this.settings.christmas=this.settings.christmas!==false;
+    if(!["sword","christmas"].includes(this.settings.rideMode))this.settings.rideMode="sword";
     if(Number.isFinite(saved.settings?.cameraSweepStartedAt)&&saved.settings.cameraSweepPeriod!==ClubCamera.sweepPeriod){const previous=Number.isFinite(saved.settings.cameraSweepPeriod)&&saved.settings.cameraSweepPeriod>0?saved.settings.cameraSweepPeriod:240000;ClubCamera.migrateSweep(this.settings,previous);}
     this.lastEvent = "✦ Chào mừng đến với NEON ROOM";
     this.dancers=DancerCatalog.defaults(Date.now(),saved.dancers);
@@ -303,6 +305,8 @@ class ClubState {
     }
     else if (action==="settings") {
       if(typeof value?.idleCleanup==='boolean')this.settings.idleCleanup=value.idleCleanup;
+      if(typeof value?.christmas==='boolean')this.settings.christmas=value.christmas;
+      if(["sword","christmas"].includes(value?.rideMode))this.settings.rideMode=value.rideMode;
       if(typeof value?.name==="string")this.settings.name=value.name.trim().slice(0,28)||"NEON ROOM";
       if(["violet","emerald","rose"].includes(value?.theme))this.settings.theme=value.theme;
       if(["clear","full"].includes(value?.broadcastMode))this.settings.broadcastMode=value.broadcastMode;

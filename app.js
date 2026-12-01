@@ -136,10 +136,11 @@ function swordCamera(base,snapshot,time,positions){
  if(!point){swordCameraTarget=null;return base;}
  const key=`${u.id}:${ride.startedAt}`;
  if(swordCameraTarget?.key!==key)swordCameraTarget={key,startedAt:time};
- // Push in a little less for the 50 xu blaze sword (and any ride during a blaze) so the flames stay in frame.
+ // Zoom closer onto the rider and their sword/Christmas ride; keep slightly wider during 50 xu blaze so flames & reindeer fit cleanly.
  const blaze=snapshot.blaze,blazing=blaze?smooth(Math.min((time-blaze.startedAt+800)/800,(blaze.until-time)/800)):0;
- const light=(ride.coins||50)>=50?1:blazing,ease=smooth(Math.min((time-swordCameraTarget.startedAt)/1200,(ride.until-time)/1200)),factor=1-(.42-.17*light)*ease;
- return {...base,shiftX:(base.shiftX||0)*(1-ease),targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:55+(point.y+45)*ease,height:55+(base.height-55)*factor+(point.y+45)*ease,distance:base.distance*factor};
+ const light=(ride.coins||50)>=50?1:blazing,ease=smooth(Math.min((time-swordCameraTarget.startedAt)/1200,(ride.until-time)/1200)),factor=1-(.62-.12*light)*ease;
+ const targetHeight=55+(base.height-55)*factor*.76+point.y+55;
+ return {...base,shiftX:(base.shiftX||0)*(1-ease),targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:55+(point.y+45)*ease,height:base.height+(targetHeight-base.height)*ease,distance:base.distance*factor};
 }
 // Fireworks: whip the camera to the front-centre wide shot as soon as a salvo is
 // queued, hold it while shells are in the air, then ease back to the normal camera.
@@ -168,6 +169,8 @@ function dancerCamera(base,snapshot,time){
  return {...base,yaw:base.yaw+frontTurn*ease,zoom:(base.zoom||1)+(1-(base.zoom||1))*ease,shiftX:(base.shiftX||0)*(1-ease),targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:(base.targetY??55)+(targetY-(base.targetY??55))*ease,height:base.height+(targetY+8+40*(1-push)-base.height)*ease,distance:base.distance+(closeDistance-base.distance)*ease};
 }
 function clearBroadcast(){return state.settings.broadcastMode!=="full";}
+function christmasOn(){return !!globalThis.ChristmasDecor&&state.settings.christmas!==false;}
+function christmasRidesOn(){return !!globalThis.ChristmasDecor?.drawRideBase&&state.settings.rideMode==="christmas";}
 // One wing beat every two music beats: a fast, powerful downstroke followed by a
 // slower recovery upstroke. `speed` (0..1) drives the motion blur and star fall.
 const WING_DOWNSTROKE=.36;
@@ -817,7 +820,11 @@ function worldLine(c,pose,points,color,width=1,blur=0){
   if(p.x< -40&&q.x< -40||p.x>760&&q.x>760||p.y< -40&&q.y< -40||p.y>1320&&q.y>1320)continue;
   c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);visible=true;
  }
- if(visible){c.strokeStyle=color;c.lineWidth=width;c.shadowColor=color;c.shadowBlur=blur;c.stroke();c.shadowBlur=0;}
+ if(visible){
+  c.strokeStyle=color;
+  if(blur>0){c.save();c.globalAlpha*=.24;c.lineWidth=width+blur*.7;c.stroke();c.restore();}
+  c.lineWidth=width;c.stroke();
+ }
 }
 function worldQuad(c,pose,points,fill,stroke){
  const projected=points.map(point=>ClubCamera.project(point,pose));
@@ -1282,37 +1289,45 @@ function swordDragons(c,sword,t,layer){
 function drawSwordAura(c,pose,world,t,sword,facing,bank,layer){
  const p=ClubCamera.project([world.x,world.y,world.z],pose);if(p.depth<100)return;
  c.save();c.translate(p.x,p.y);c.rotate(bank);c.scale(p.scale*.95*facing,p.scale*.95);c.globalAlpha*=world.blend??1;
- if(sword.tier===1)swordLightning(c,sword,t,layer);else if(sword.tier===2)swordAngels(c,sword,t,layer);else{swordDragons(c,sword,t,layer);swordLightning(c,sword,t+.37,layer);}
+ if(christmasRidesOn())ChristmasDecor.drawRideAura(c,sword.tier,t,layer);
+ else if(sword.tier===1)swordLightning(c,sword,t,layer);else if(sword.tier===2)swordAngels(c,sword,t,layer);else{swordDragons(c,sword,t,layer);swordLightning(c,sword,t+.37,layer);}
  c.restore();
 }
-// Sparkles live in world space so they stay where the sword passed and fall to the floor.
+// Sparkles live in world space so they stay where the sword/sleigh passed and fall to the floor.
 const SWORD_SPARK_COLORS={1:["#b48cff","#e6d8ff","#ffffff"],2:["#ffe7a8","#ffffff","#a8eeff"],3:["#ffc15a","#ff6f9a","#fff1c4"]};
 const swordSparks=[];let swordSparkTrail=new Map();
-function emitSwordSparks(u,world,time,sword){
- const prev=swordSparkTrail.get(u.id),colors=SWORD_SPARK_COLORS[sword.tier]||SWORD_SPARK_COLORS[3];
- const from=prev&&time-prev.time<300?prev:{...world,time:time-33},count=Math.max(1,Math.min(10,Math.round((time-from.time)/33*(2+sword.tier))));
+function emitSwordSparks(u,world,time,sword,tailOffset=[0,0,0]){
+ const xmas=christmasRidesOn(),ride=xmas?ChristmasDecor.rideInfo(sword.tier):null;
+ const prev=swordSparkTrail.get(u.id),colors=ride?ride.sparkColors:(SWORD_SPARK_COLORS[sword.tier]||SWORD_SPARK_COLORS[3]);
+ const tx=world.x+tailOffset[0],ty=world.y+tailOffset[1],tz=world.z+tailOffset[2];
+ const from=prev&&time-prev.time<300?prev:{x:tx,y:ty,z:tz,time:time-33},count=Math.max(1,Math.min(14,Math.round((time-from.time)/33*((xmas?3.5:2)+sword.tier))));
+ const kind=ride?.sparkKind||"spark";
  for(let i=0;i<count;i++){
   const k=Math.random(),j=()=>Math.random()-.5;
-  swordSparks.push({x:from.x+(world.x-from.x)*k+j()*40,y:from.y+(world.y-from.y)*k-4+j()*16,z:from.z+(world.z-from.z)*k+j()*40,vx:j()*40,vy:-20-Math.random()*40,vz:j()*40,born:time,life:1.3+Math.random()*1.3,size:3+Math.random()*4,color:colors[i%colors.length],seed:Math.random()*9});
+  swordSparks.push({x:from.x+(tx-from.x)*k+j()*(kind==="flake"?48:52),y:from.y+(ty-from.y)*k+j()*20,z:from.z+(tz-from.z)*k+j()*(kind==="flake"?48:52),vx:j()*(kind==="flake"?28:46),vy:kind==="flake"?-10-Math.random()*22:-22-Math.random()*46,vz:j()*(kind==="flake"?28:46),born:time,life:(kind==="flake"?1.7:1.6)+Math.random()*1.4,size:(kind==="flake"?6.5:3.8)+Math.random()*(kind==="flake"?5.5:5.2),color:colors[i%colors.length],seed:Math.random()*9,kind});
  }
- swordSparkTrail.set(u.id,{x:world.x,y:world.y,z:world.z,time});
+ swordSparkTrail.set(u.id,{x:tx,y:ty,z:tz,time});
  if(swordSparks.length>900)swordSparks.splice(0,swordSparks.length-900);
 }
 function drawSwordSparks(c,pose,n){
  if(!swordSparks.length)return;
+ const flake=globalThis.ChristmasDecor?.flakeSprite?.();
  let alive=0;c.save();c.globalCompositeOperation="lighter";
  for(const s of swordSparks){
   const age=(n-s.born)/1000;if(age>s.life||age<0)continue;swordSparks[alive++]=s;
-  const y=Math.max(3,s.y+s.vy*age-70*age*age),p=ClubCamera.project([s.x+s.vx*age,y,s.z+s.vz*age],pose);if(p.depth<100)continue;
+  const g=s.kind==="flake"?26:70,sway=s.kind==="flake"?Math.sin(age*3+s.seed)*18:0;
+  const y=Math.max(3,s.y+s.vy*age-g*age*age),p=ClubCamera.project([s.x+s.vx*age+sway,y,s.z+s.vz*age],pose);if(p.depth<100)continue;
   const fade=1-age/s.life,r=Math.max(1.2,s.size*p.scale*(.6+.4*fade));
-  c.globalAlpha=fade*(.55+.45*Math.sin(age*18+s.seed)**2);c.drawImage(sparkSprite(s.color),p.x-r,p.y-r,r*2,r*2);
+  c.globalAlpha=fade*(.55+.45*Math.sin(age*(s.kind==="flake"?7:18)+s.seed)**2);
+  if(s.kind==="flake"&&flake){c.save();c.translate(p.x,p.y);c.rotate(age*1.4+s.seed);c.drawImage(flake,-r,-r,r*2,r*2);c.restore();}
+  else c.drawImage(sparkSprite(s.color),p.x-r,p.y-r,r*2,r*2);
  }
  swordSparks.length=alive;c.restore();
 }
 function drawSwordFigure(c,pose,u,world,t,sword,facing,bank,ghost=false){
  const p=ClubCamera.project([world.x,world.y,world.z],pose);
  c.save();c.translate(p.x,p.y);c.rotate(bank);c.scale(p.scale*.95,p.scale*.95);
- c.save();c.scale(facing,1);drawSwordBlade(c,sword,t);c.restore();
+ c.save();c.scale(facing,1);if(christmasRidesOn())ChristmasDecor.drawRideBase(c,sword.tier,t,true);else drawSwordBlade(c,sword,t);c.restore();
  dancer(c,0,-8,1.05,{...u,riding:true,ghost},t,ghost,true);
  // TOP crest (and the tycoon badge) ride along above the name.
  const rank=ghost?-1:(state.top||[]).slice(0,3).findIndex(v=>v.id===u.id);
@@ -1320,20 +1335,26 @@ function drawSwordFigure(c,pose,u,world,t,sword,facing,bank,ghost=false){
  c.restore();
 }
 function drawSwordRider(c,pose,u,world,t){
- const time=t*1000,ride=world.ride||SwordCatalog.rideAt(u.swordFlight,time),sword=SwordCatalog.definition(ride.coins),color=sword.color;
+ const time=t*1000,ride=world.ride||SwordCatalog.rideAt(u.swordFlight,time),sword=SwordCatalog.definition(ride.coins);
+ const xmas=christmasRidesOn()?ChristmasDecor.rideInfo(sword.tier):null,color=xmas?xmas.color:sword.color,accent=xmas?xmas.accent:sword.accent;
  const p=ClubCamera.project([world.x,world.y,world.z],pose),future=swordPosition(u,world.base,Math.min(time+60,ride.until-1)),q=ClubCamera.project([future.x,future.y,future.z],pose);
  const speed=Math.hypot(q.x-p.x,q.y-p.y),facing=q.x>=p.x?1:-1,bank=Math.max(-.22,Math.min(.22,(q.y-p.y)*.035));
+ // Compute 3D backward tail offset so ribbons, snowflakes and sparkles trail behind the vehicle, not under the rider's feet.
+ const dx=future.x-world.x,dy=future.y-world.y,dz=future.z-world.z,dlen=Math.hypot(dx,dy,dz)||1;
+ const tailDist=xmas?(sword.tier===1?115:sword.tier===2?135:150):(sword.tier===1?95:sword.tier===2?110:125);
+ const tailOffset=[-dx/dlen*tailDist,-dy/dlen*tailDist-4,-dz/dlen*tailDist];
  c.save();c.globalCompositeOperation="screen";
  const segments=Math.ceil(sword.trailMs/48);
  for(let j=segments;j>0;j--){
   const age=j*48;if(time-age<ride.startedAt)continue;
   const a=swordPosition(u,world.base,time-age),b=swordPosition(u,world.base,time-age+48),fade=Math.pow(1-j/(segments+1),.8)*world.blend;
   const alpha=Math.round(fade*190).toString(16).padStart(2,"0");
-  worldLine(c,pose,[[a.x,a.y-5,a.z],[b.x,b.y-5,b.z]],color+alpha,1+fade*(3+sword.tier),3+sword.tier);
-  if(sword.tier>1){const wiggle=Math.sin(j*.43+t*7)*13;worldLine(c,pose,[[a.x+wiggle,a.y+8,a.z],[b.x+wiggle,b.y+8,b.z]],sword.accent+alpha,1+fade*2,3);}
+  const ax=a.x+tailOffset[0],ay=a.y+tailOffset[1],az=a.z+tailOffset[2],bx=b.x+tailOffset[0],by=b.y+tailOffset[1],bz=b.z+tailOffset[2];
+  worldLine(c,pose,[[ax,ay,az],[bx,by,bz]],color+alpha,1+fade*(3+sword.tier),3+sword.tier);
+  if(sword.tier>1){const wiggle=Math.sin(j*.43+t*7)*14;worldLine(c,pose,[[ax+wiggle,ay+12,az],[bx+wiggle,by+12,bz]],accent+alpha,1+fade*2.2,3);}
   if(j%2===0){
-   const sparkle=Math.sin(j*2.7+t*9),star=ClubCamera.project([a.x+Math.cos(j*4+t)*22,a.y+sparkle*24,a.z],pose);
-   wingStar(c,star.x,star.y,(2+fade*(4+sword.tier))*star.scale,sword.accent,fade*(.35+.65*Math.abs(sparkle)));
+   const sparkle=Math.sin(j*2.7+t*9),star=ClubCamera.project([ax+Math.cos(j*4+t)*22,ay+sparkle*24,az],pose);
+   wingStar(c,star.x,star.y,(2+fade*(4+sword.tier))*star.scale,accent,fade*(.35+.65*Math.abs(sparkle)));
   }
  }
  if(speed>2)for(let i=sword.ghosts;i>=1;i--){
@@ -1343,10 +1364,15 @@ function drawSwordRider(c,pose,u,world,t){
  }
  c.restore();
  const shadow=ClubCamera.project([world.x,0,world.z],pose);c.save();c.globalAlpha*=.22;ellipse(c,shadow.x,shadow.y,57*shadow.scale,12*shadow.scale,color);c.restore();
- emitSwordSparks(u,world,time,sword);
+ emitSwordSparks(u,world,time,sword,tailOffset);
+ const sleighTeam=xmas&&sword.tier===3&&ChristmasDecor.drawReindeerTeam;
+ const prow=sleighTeam?(()=>{const s=p.scale*.95*1.34;return {x:p.x+facing*68*s*Math.cos(bank)-(-16*s)*Math.sin(bank),y:p.y+facing*68*s*Math.sin(bank)+(-16*s)*Math.cos(bank),depth:p.depth,scale:p.scale};})():null;
+ const posAt=ms=>swordPosition(u,world.base,ms);
+ if(sleighTeam)ChristmasDecor.drawReindeerTeam(c,pose,posAt,time,ride,world.blend,prow,"back",t);
  drawSwordAura(c,pose,world,t,sword,facing,bank,"back");
  drawSwordFigure(c,pose,u,world,t,sword,facing,bank);
  drawSwordAura(c,pose,world,t,sword,facing,bank,"front");
+ if(sleighTeam)ChristmasDecor.drawReindeerTeam(c,pose,posAt,time,ride,world.blend,prow,"front",t);
 }
 function showLights(t){
  const phase=(rhythm(t).beats/16)%4,step=Math.floor(phase),p=phase%1,blend=p*p*(3-2*p);
@@ -1466,7 +1492,7 @@ function ledEnvironment(c,pose,t){
  const quad=[[-940,650,-790],[940,650,-790],[940,715,-790],[-940,715,-790]].map(v=>ClubCamera.project(v,pose));
  poly(c,quad.map(p=>[p.x,p.y]),colors[0]+"45",colors[1]+"88");
  c.beginPath();quad.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.clip();
- const text=`${state.settings.name}  ·  SÀN NHẢY LIVE  ·  HEY ĐỂ VÀO SÀN  ·  `;
+ const text=christmasOn()?ChristmasDecor.marquee(state.settings.name):`${state.settings.name}  ·  SÀN NHẢY LIVE  ·  HEY ĐỂ VÀO SÀN  ·  `;
  for(let i=0;i<4;i++){
   const x=-1600+(t*100%850)+i*850,p=ClubCamera.project([x,672,-785],pose),q=ClubCamera.project([x+100,672,-785],pose);
   c.save();c.translate(p.x,p.y);c.rotate(Math.atan2(q.y-p.y,q.x-p.x));c.font=`800 ${Math.max(8,27*p.scale)}px Segoe UI`;c.fillStyle="#effaff";c.fillText(text,0,0);c.restore();
@@ -1493,6 +1519,7 @@ function drawWorldBackground(c,pose,t,party){
   worldQuad(c,pose,[[x,1,z],[x+35,1,z],[x+35,1,z+140],[x,1,z+140]],show[i%3]+alpha);
  }c.restore();
  ledRoomWalls(c,pose,t,party);discoReflections(c,pose,t,party);
+ if(christmasOn())ChristmasDecor.backdrop(c,pose,t,visibleRoomWalls(pose),beats,clearBroadcast());
  // Spacious ceiling trusses extend outside the frame instead of outlining the room.
  for(let v=-3000;v<=3000;v+=600){
   worldLine(c,pose,[[v,2650,-3600],[v,2650,3600]],"#252b4338",5);
@@ -1550,6 +1577,8 @@ function drawWorldScene(c,pose,t,party,backgroundReady=false){
   }
  });
  add(DISCO_BALL,()=>drawDiscoBall(c,pose,t));
+ // Christmas trees and snowmen are depth-sorted with the crowd and the stages.
+ if(christmasOn())for(const item of ChristmasDecor.objects())add(item.point,()=>item.draw(c,pose,t,beats,palette));
  return objects;
 }
 function render(ms){
@@ -1583,7 +1612,7 @@ function render(ms){
   if(world.flight){drawSwordRider(c,cameraPose,u,world,t);c.restore();return;}
   // Personal light pools and slight side steps make the floor feel occupied.
   c.save();c.globalCompositeOperation="screen";ellipse(c,x,y+2,19*s+5*pulse,5*s,(u.variant%2?palette[0]:palette[1])+"40");c.restore();
-  if(memeHeads.complete&&memeHeads.naturalWidth&&!entry.falling){
+  if(positions.length<=24&&memeHeads.complete&&memeHeads.naturalWidth&&!entry.falling){
    c.save();c.globalAlpha*=.075;c.translate(x,y+4);c.scale(s,-s*.32);
    const custom=customCharacter(u);if(custom)drawCustomCharacter(c,custom,u,0,0,0);
    else{const frame=[0,1,2,3,0][u.variant%5],sw=memeHeads.naturalWidth/2,sh=memeHeads.naturalHeight/2;rect(c,-14,-43,28,29,"#dde7ff",8);drawSprite(c,memeHeads,(frame%2)*sw,Math.floor(frame/2)*sh,sw,sh,-55,-145,110,110);}c.restore();
@@ -1610,6 +1639,7 @@ function render(ms){
  if(state.dancers?.enabled!==false&&globalThis.Dancer3D?.ready)for(const dancer of DancerCatalog.formation(state.dancers,n))withViewerFocus(c,{id:'__stage3d_'+dancer.id},g=>Dancer3D.drawLabel(g,dancer.id),Dancer3D.bounds(dancer.id));
  concertAtmosphere(c,cameraPose,t,party,true);
  floorHaze(c,cameraPose,t);
+ if(christmasOn())ChristmasDecor.snow(c,cameraPose,t,clearBroadcast());
  if(focused){
   c.save();c.translate(0,-WING_REVEAL_LIFT);
   const g=c.createRadialGradient(360,880,20,360,880,230);g.addColorStop(0,palette[1]+"27");g.addColorStop(1,"transparent");rect(c,100,660,520,420,g);
@@ -1667,6 +1697,16 @@ function update(next){
  $("broadcastMode").value=state.settings.broadcastMode||"clear";
  $("handProps").value=state.settings.handProps||"mixed";
  $("idleCleanup").checked=state.settings.idleCleanup!==false;
+ $("christmasDecor").checked=state.settings.christmas!==false;
+ const xmasRides=state.settings.rideMode==="christmas";
+ if($("christmasRides"))$("christmasRides").checked=xmasRides;
+ if($("giftNoteSwordIcon"))$("giftNoteSwordIcon").textContent=xmasRides?"🛷":"⚔";
+ if($("giftNoteSwordDesc"))$("giftNoteSwordDesc").textContent=xmasRides?"Bay Noel 1 vòng":"Phi kiếm 1 vòng";
+ for(const sword of SwordCatalog.tiers){
+  const btn=$(sword.coins===50?"btnSword":"btnSword"+sword.coins);if(!btn)continue;
+  const r=xmasRides&&globalThis.ChristmasDecor?.rideInfo?.(sword.tier);
+  btn.textContent=r?`${r.icon} ${sword.coins} xu · ${r.name}`:`${sword.tier===1?"⚡":sword.tier===2?"🪶":"♛"} ${sword.coins} xu · ${sword.name}`;
+ }
  $("handProps").disabled=!state.features?.handProps;$("handProps").title=state.features?.handProps?"":"Chạy lại start.bat để dùng lựa chọn đạo cụ mới";
  for(const character of CharacterCatalog.characters.filter(c=>c.custom))$("btnCharacter_"+character.key).disabled=character.id>=(state.features?.characterCount||14);
  if(control)updateDiagnostics();
@@ -1818,7 +1858,8 @@ for(const sword of SwordCatalog.tiers)$(sword.coins===50?"btnSword":"btnSword"+s
  const recipientId=simDesiredRecipient;swordRequestPending=true;updateSimTotal();
  try{
   const result=await command("sword",{coins:sword.coins,recipientId});rememberDemoSelection(result,recipientId);
-  $("swordFeedback").textContent=result?.userId?`${result.nickname} nhận ${sword.name} · ${sword.coins} xu mô phỏng. Không khoe cánh khi nhận phi kiếm; vẫn nâng cánh nếu đủ xu. Các lượt bay diễn ra lần lượt.`:"Chưa gửi được phi kiếm. Kiểm tra nhân vật đang chọn và máy chủ.";
+  const rideName=christmasRidesOn()?ChristmasDecor.rideInfo(sword.tier).name:sword.name;
+  $("swordFeedback").textContent=result?.userId?`${result.nickname} nhận ${rideName} · ${sword.coins} xu mô phỏng. Các lượt bay diễn ra lần lượt.`:"Chưa gửi được lượt bay. Kiểm tra nhân vật đang chọn và máy chủ.";
  }finally{swordRequestPending=false;updateSimTotal();}
 };
 for(const character of CharacterCatalog.characters.filter(c=>c.custom)){const button=document.createElement("button");button.id="btnCharacter_"+character.key;button.textContent="+ "+character.name;button.onclick=async()=>{const requested=simDesiredRecipient,result=await command("character",{variant:character.id});rememberDemoSelection(result,requested);};$("characterButtons").append(button);}
@@ -1831,6 +1872,8 @@ $("energy").onchange=()=>command("settings",{energy:Number($("energy").value)/10
 $("broadcastMode").onchange=()=>command("settings",{broadcastMode:$("broadcastMode").value});
 $("handProps").onchange=()=>command("settings",{handProps:$("handProps").value});
 $("idleCleanup").onchange=()=>command("settings",{idleCleanup:$("idleCleanup").checked});
+$("christmasDecor").onchange=()=>command("settings",{christmas:$("christmasDecor").checked});
+$("christmasRides").onchange=()=>command("settings",{rideMode:$("christmasRides").checked?"christmas":"sword"});
 $("btnReconnectTikfinity").onclick=()=>command("reconnectTikfinity");$("btnTestHey").onclick=()=>command("join");
 for(const [i,preset] of ClubCamera.presets.entries()){const option=document.createElement("option");option.value=i;option.textContent=preset.name;$("cameraPreset").append(option);}
 $("cameraPreset").onchange=()=>command("camera",Number($("cameraPreset").value));

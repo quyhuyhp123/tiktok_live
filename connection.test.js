@@ -81,3 +81,20 @@ test('HTTP + TikFinity WebSocket + SSE delivers a real chat into the floor and m
   assert.equal((await report(source,'https://example.com')).status,403);assert.equal((await report({...source,width:-1})).status,400);
  }finally{abort.abort();reader?.releaseLock();child.kill();await new Promise(r=>child.once('exit',r));await upstream.close();const target=path.resolve(temp);assert.ok(target.startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(target,{recursive:true,force:true});}
 });
+test('packets that change nothing on stage go to the slow diagnostics lane; accepted events pass the user for avatar prefetch',()=>{
+ const club=new ClubState(),changes=[],accepted=[],bridge=new TikfinityBridge({club,onChange:(urgent,ok)=>changes.push([urgent,ok]),onAccepted:u=>accepted.push(u.id)});
+ bridge.receive({event:'member',data:{uniqueId:'lurker'}});assert.deepEqual(changes.at(-1),[false,false]);
+ bridge.receive({event:'chat',data:{uniqueId:'lurker',comment:'hello'}});assert.deepEqual(changes.at(-1),[false,false]);
+ bridge.receive('{bad');assert.deepEqual(changes.at(-1),[false,false]);
+ bridge.receive({event:'chat',data:{uniqueId:'joiner',comment:'hey'}});assert.deepEqual(changes.at(-1),[true,true]);assert.deepEqual(accepted,['joiner']);
+ bridge.receive({event:'like',data:{uniqueId:'joiner',likeCount:2}});assert.deepEqual(changes.at(-1),[false,true]);
+});
+test('first reconnect after a drop is fast, later ones back off',()=>{
+ const delays=[],realSetTimeout=global.setTimeout;
+ global.setTimeout=(fn,ms)=>{delays.push(ms);return {unref(){}}};
+ try{
+  const bridge=new TikfinityBridge({club:new ClubState(),retryMs:3000,fastRetryMs:400});bridge.stopped=false;
+  bridge.socket={close(){}};bridge.fail(bridge.socket,'x');bridge.socket={close(){}};bridge.fail(bridge.socket,'x');
+  assert.deepEqual(delays,[400,3000]);
+ }finally{global.setTimeout=realSetTimeout;}
+});

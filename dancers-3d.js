@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
-import { addSmile, addGlow } from './dancer-expression.js?v=club-8count-1';
+import { addSmile, addGlow } from './dancer-expression.js?v=club-rave-2';
 
-const catalog=globalThis.DancerCatalog;let TILE=256;
+const catalog=globalThis.DancerCatalog;let TILE=384;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(2*Math.atan(640/1060)*180/Math.PI,720/1280,5,18000);
 const canvas=document.createElement('canvas');
-const api={ready:false,error:'',loaded:0,total:5,actors:[],frames:0,canvas,diagnostics:[],choreography:'club-8count-1'};
+const api={ready:false,error:'',loaded:0,total:5,actors:[],frames:0,canvas,diagnostics:[],choreography:'club-rave-2'};
 globalThis.Dancer3D=api;
 let renderer,frameActors=[],lastTime=0;
 const vector=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),up=vector(0,1,0);
+const tmpColor=new THREE.Color(),tmpWhite=new THREE.Color(0xffffff),tmpRimBase=new THREE.Color(0xb6a4ff);
 // Soft portrait key, cool fill and a restrained stage rim preserve facial detail.
 const light=new THREE.DirectionalLight(0xffeee3,1.65);light.position.set(450,1000,1800);scene.add(light,new THREE.HemisphereLight(0xe6f1ff,0x504366,1.5));
 const fill=new THREE.DirectionalLight(0xc5e4ff,.65);fill.position.set(-1000,600,1500);scene.add(fill);
@@ -67,14 +68,20 @@ function identifyBones(gltf,root,key){
  const all=[];root.traverse(o=>{if(o.isBone)all.push(o);});
  const named=regex=>all.find(b=>regex.test(b.name));
  const byIndex=index=>{let found;root.traverse(o=>{if(gltf.parser.associations.get(o)?.nodes===index)found=o;});return found;};
- if(key==='neuvillette')return {spine:byIndex(194),chest:byIndex(195),head:byIndex(197),leftUpper:byIndex(301),leftElbow:byIndex(303),leftWrist:byIndex(305),rightUpper:byIndex(339),rightElbow:byIndex(341),rightWrist:byIndex(343),leftThigh:byIndex(56),leftKnee:byIndex(57),leftAnkle:byIndex(58),rightThigh:byIndex(60),rightKnee:byIndex(61),rightAnkle:byIndex(62)};
+ if(key==='neuvillette')return {spine:byIndex(194),chest:byIndex(195),neck:byIndex(196),head:byIndex(197),leftShoulder:byIndex(299),leftUpper:byIndex(301),leftElbow:byIndex(303),leftWrist:byIndex(305),rightShoulder:byIndex(337),rightUpper:byIndex(339),rightElbow:byIndex(341),rightWrist:byIndex(343),leftThigh:byIndex(190),leftKnee:byIndex(191),leftAnkle:byIndex(192),rightThigh:byIndex(186),rightKnee:byIndex(187),rightAnkle:byIndex(188)};
  if(key==='flins'){
-  const result={spine:named(/^Bip001[ _]Spine_/),chest:named(/^Bip001[ _]Spine2_/),head:named(/^Bip001[ _]Head_/)};
-  for(const [side,label] of [['left','L'],['right','R']])for(const [part,name] of [['Upper','UpperArm'],['Elbow','Forearm'],['Wrist','Hand'],['Thigh','Thigh'],['Knee','Calf'],['Ankle','Foot']])result[side+part]=named(new RegExp('^Bip001[ _]'+label+'[ _]'+name+'_'));
+  const result={spine:named(/^Bip001[ _]Spine_/),midSpine:named(/^Bip001[ _]Spine1_/),chest:named(/^Bip001[ _]Spine2_/),neck:named(/^Bip001[ _]Neck_/),head:named(/^Bip001[ _]Head_/)};
+  for(const [side,label] of [['left','L'],['right','R']]){
+   result[side+'Shoulder']=named(new RegExp('^Bip001[ _]'+label+'[ _]Clavicle_'));
+   for(const [part,name] of [['Upper','UpperArm'],['Elbow','Forearm'],['Wrist','Hand'],['Thigh','Thigh'],['Knee','Calf'],['Ankle','Foot']])result[side+part]=named(new RegExp('^Bip001[ _]'+label+'[ _]'+name+'_'));
+  }
   return result;
  }
- const result={spine:named(/^Spine_/),chest:named(/^Chest_/),head:named(/^Head_/)};
- for(const side of ['left','right'])for(const [part,name] of [['Upper','arm'],['Elbow','elbow'],['Wrist','wrist'],['Thigh','leg'],['Knee','knee'],['Ankle','ankle']])result[side+part]=named(new RegExp('^'+side[0].toUpperCase()+side.slice(1)+'[ _]'+name+'_'));
+ const result={spine:named(/^Spine_/),chest:named(/^Chest_/),neck:named(/^Neck_/),head:named(/^Head_/)};
+ for(const side of ['left','right']){
+  result[side+'Shoulder']=named(new RegExp('^'+side[0].toUpperCase()+side.slice(1)+'[ _]shoulder_'));
+  for(const [part,name] of [['Upper','arm'],['Elbow','elbow'],['Wrist','wrist'],['Thigh','leg'],['Knee','knee'],['Ankle','ankle']])result[side+part]=named(new RegExp('^'+side[0].toUpperCase()+side.slice(1)+'[ _]'+name+'_'));
+ }
  return result;
 }
 
@@ -116,66 +123,206 @@ async function loadActor(model){
  return entry;
 }
 
-// ---------- Club choreography ----------
-// One loop = 64 beats = eight 8-counts, one club move per 8-count. Every move is a
-// pure function of the beat, so the loop is seamless and all dancers stay in sync.
+// ---------- Club & Bar Rave Choreography (club-rave-2) ----------
+// One loop = 64 beats = eight 2-part 8-counts (16 club/bar phrases). Every move
+// is a pure periodic function of the beat, so the loop is seamless and all five
+// dancers stay tightly locked to the rhythm while moving organically.
 const BEATS=64,BAKE_FPS=30,FRAMES=Math.round(catalog.duration*BAKE_FPS);
 const clamp01=x=>Math.min(1,Math.max(0,x)),sm=(a,b,x)=>THREE.MathUtils.smoothstep(x,a,b);
-// Fast attack with a little overshoot, then hold: moves "hit" the beat.
-const outBack=x=>{x=clamp01(x);const c=1.5;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2);};
+// Juicy elastic club hit: crisp attack onto the beat with soft organic settle.
+const outBack=(x,c=1.15)=>{x=clamp01(x);return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2);};
 const blend=(a,b,k)=>Array.isArray(a)?a.map((v,i)=>blend(v,b[i],k)):typeof a==='object'?Object.fromEntries(Object.keys(a).map(key=>[key,blend(a[key],b[key],k)])):a+(b-a)*k;
 const wrap=(i,n)=>((i%n)+n)%n;
-function hit(keys,t,attack=.4){const i=Math.floor(t);return blend(keys[wrap(i-1,keys.length)],keys[wrap(i,keys.length)],outBack((t-i)/attack));}
-const onBeat=b=>Math.pow(.5+.5*Math.cos(b*Math.PI*2),1.6);
-// Hand (h) and elbow hint (e) relative to the shoulder: [outwards, up, forwards],
-// in units of arm reach (hand) and upper-arm length (elbow).
-const ARM={
- fwd:{h:[-.02,-.3,.62],e:[.4,-.75,-.05]},back:{h:[.24,-.5,.2],e:[.35,-.5,-.7]},
- up:{h:[.14,.96,.18],e:[.75,.35,.1]},load:{h:[.34,.26,.22],e:[.9,-.25,0]},hip:{h:[.14,-.7,.04],e:[.9,-.35,-.25]},
- point:{h:[.5,.6,.56],e:[.75,.25,.25]},pull:{h:[.06,-.1,.52],e:[.8,-.45,-.1]},guard:{h:[.04,-.32,.56],e:[.55,-.7,-.1]},
- clap:{h:[-.3,-.08,.68],e:[.7,-.45,.05]},open:{h:[.46,.02,.46],e:[.85,-.3,0]},clapUp:{h:[-.27,.9,.26],e:[.8,.45,.15]},openUp:{h:[.44,.8,.2],e:[.9,.3,.1]},
- shimmy:{h:[.16,-.3,.52],e:[.75,-.6,0]},punch:{h:[.04,-.56,.46],e:[.65,-.5,.2]},vee:{h:[.56,.76,.2],e:[.9,.3,.1]}
-};
-// Club two-step: hips ride over the supporting foot while the other foot lifts on
-// every beat. The left foot carries the weight on even beats.
-function body(b,{dip=11,sway=9,lift=10,inward=.3,knee=0,hop=0,yaw=.1,planted=false}={}){
- const u=b-Math.floor(b),arc=Math.sin(Math.PI*u),even=wrap(Math.floor(b),2)===0,s=Math.sin(Math.PI*b),air=hop*arc;
- const still={o:1,l:air,f:0},free=planted?still:{o:1-inward*arc,l:(lift+knee)*arc+air,f:(knee?.5*knee:3)*arc};
- return {L:ARM.hip,R:ARM.hip,fL:even?still:free,fR:even?free:still,
-  hip:{x:sway*s,y:-6-dip*onBeat(b)+air,z:0,roll:.045*s,yaw:yaw*s},
-  sp:{pitch:.07*onBeat(b-.08),pitch2:0,roll:-.07*Math.sin(Math.PI*(b-.15)),twist:0},
-  hd:{nod:.13*onBeat(b-.18)-.02,tilt:.07*Math.sin(Math.PI*(b-.35)),turn:0}};
+// Curved arm blend: lifts slightly along an arc during transitions so hands sweep
+// fluidly instead of cutting rigid straight lines.
+function arcPose(a,b,k,lift=.08){
+ const out=blend(a,b,k),arc=Math.sin(Math.PI*clamp01(k));
+ if(lift&&out.h){out.h=[out.h[0]+arc*lift*.65,out.h[1]+arc*lift,out.h[2]+arc*lift*.45];}
+ return out;
 }
-const swapAt=b=>sm(3.7,4.15,b);
+function hit(keys,t,attack=.38,arcLift=.07,drift=.028){
+ const i=Math.floor(t),u=t-i,prev=keys[wrap(i-1,keys.length)],curr=keys[wrap(i,keys.length)];
+ const p=arcPose(prev,curr,outBack(u/attack),arcLift);
+ // Subtle living groove during holds so limbs never freeze dead-still.
+ if(drift&&p.h){
+  const g=Math.sin(Math.PI*2*u)*drift;
+  p.h=[p.h[0]+g*.4,p.h[1]-Math.abs(g)*.85,p.h[2]+g*.3];
+  if(p.w)p.w=[p.w[0]+g*3.2,p.w[1]+g*2.1,p.w[2]];
+ }
+ return p;
+}
+// Asymmetric club knee bounce: crisp drop ON the beat, buoyant spring-up on the "and".
+const onBeat=b=>{const u=b-Math.floor(b);return Math.pow(Math.cos(Math.PI*Math.pow(u,.78)),2);};
+// Pendulum hip groove: lingers slightly over the supporting foot before shifting.
+const grooveSway=b=>Math.sin(Math.PI*b)+.18*Math.sin(Math.PI*3*b);
+// Hand (h), elbow hint (e) relative to shoulder: [outwards, up, forwards],
+// plus wrist flair (w): [flickUp, fanSide, twist] in radians.
+const ARM={
+ // VinaHouse / Bar "múa quạt" & flowing club waves
+ fanHi:{h:[.42,.52,.44],e:[.82,.08,.12],w:[.28,.24,.18]},
+ fanLo:{h:[-.06,-.18,.62],e:[.62,-.52,.08],w:[-.24,-.22,-.15]},
+ fanCross:{h:[-.28,.16,.66],e:[.55,-.35,.15],w:[.16,-.28,.22]},
+ fanOut:{h:[.66,.34,.34],e:[.92,-.05,.05],w:[-.18,.3,-.14]},
+ // EDM sky fist-pump & swagger hip
+ up:{h:[.18,.96,.18],e:[.76,.36,.1],w:[.18,.08,.12]},
+ load:{h:[.36,.24,.28],e:[.88,-.22,.02],w:[-.16,-.1,-.08]},
+ hip:{h:[.22,-.66,.08],e:[.88,-.38,-.2],w:[-.12,.14,0]},
+ // Crowd point & chest pull
+ point:{h:[.46,.56,.62],e:[.76,.22,.28],w:[.12,.18,.1]},
+ pointUp:{h:[.56,.82,.42],e:[.84,.36,.16],w:[.22,.16,.14]},
+ pull:{h:[.08,-.06,.54],e:[.82,-.42,-.08],w:[-.2,-.14,-.1]},
+ guard:{h:[.08,-.28,.56],e:[.58,-.66,-.08],w:[.06,.08,0]},
+ // DJ scratch & cross-arm drop burst
+ djSpin:{h:[-.04,-.24,.64],e:[.68,-.52,.12],w:[-.26,.22,.2]},
+ djPulse:{h:[.26,-.38,.56],e:[.84,-.46,.02],w:[.24,-.16,-.14]},
+ crossIn:{h:[-.32,.04,.64],e:[.58,-.42,.18],w:[.12,-.24,.16]},
+ burstOut:{h:[.72,.44,.28],e:[.94,.06,-.04],w:[-.2,.28,-.12]},
+ // Claps & overhead rave wave
+ clap:{h:[-.28,-.06,.68],e:[.72,-.42,.08],w:[.08,-.18,0]},
+ open:{h:[.5,.06,.44],e:[.88,-.24,-.02],w:[-.14,.22,0]},
+ clapUp:{h:[-.26,.9,.26],e:[.8,.46,.14],w:[.12,-.16,0]},
+ openUp:{h:[.48,.82,.2],e:[.92,.32,.08],w:[-.14,.24,0]},
+ // Body roll & rapid shoulder shimmy
+ shimmyIn:{h:[.12,-.24,.56],e:[.74,-.54,.04],w:[.14,-.16,.12]},
+ shimmyOut:{h:[.34,-.18,.48],e:[.88,-.42,-.04],w:[-.14,.18,-.12]},
+ rollUp:{h:[.34,.22,.46],e:[.84,-.18,.08],w:[.24,.12,.1]},
+ rollDown:{h:[.24,-.48,.42],e:[.78,-.56,-.06],w:[-.22,-.1,-.08]},
+ // Knee-pop punch & finale V-burst
+ punch:{h:[.06,-.54,.48],e:[.68,-.48,.18],w:[-.18,.06,0]},
+ vee:{h:[.58,.78,.22],e:[.9,.32,.08],w:[.2,.22,.12]}
+};
+// Club groove base: organic weight-shift leads the foot lift, pelvis pitches/rolls
+// with the beat, and spine/chest/neck/head cascade with natural phase lag.
+function body(b,{dip=12,sway=11,lift=9,inward=.28,knee=0,hop=0,yaw=.14,pitch=.04,planted=false}={}){
+ const u=b-Math.floor(b),arc=Math.sin(Math.PI*u),even=wrap(Math.floor(b),2)===0;
+ const s=grooveSway(b),beat=onBeat(b),air=hop*Math.pow(arc,.85);
+ const still={o:1,l:air,f:0},free=planted?still:{o:1-inward*arc,l:(lift+knee)*arc+air,f:(knee?.45*knee:4.5)*arc};
+ // Subtle club shoulder pop alternating with the sway
+ const shWave=Math.sin(Math.PI*(b-.12));
+ return {
+  L:ARM.hip,R:ARM.hip,fL:even?still:free,fR:even?free:still,
+  shL:[.04*beat+.03*shWave,.04*shWave],shR:[.04*beat-.03*shWave,-.04*shWave],
+  hip:{x:sway*s,y:-6-dip*beat+air,z:2.5*beat,pitch:pitch*beat,roll:.075*s,yaw:yaw*s},
+  sp:{pitch:.085*onBeat(b-.09),pitch2:.045*onBeat(b-.17),roll:-.105*Math.sin(Math.PI*(b-.16)),twist:-.06*Math.sin(Math.PI*(b-.12))},
+  hd:{nod:.14*onBeat(b-.22)-.025,tilt:.095*Math.sin(Math.PI*(b-.32)),turn:.06*Math.sin(Math.PI*(b-.26))}
+ };
+}
+const swapAt=b=>sm(3.65,4.15,b);
 const MOVES=[
- // 1. Bounce groove: deep knee bounce, fists pumping like running arms.
- b=>{const f=body(b,{dip:17,sway:6,planted:true,yaw:.12});f.L=hit([ARM.fwd,ARM.back],b);f.R=hit([ARM.back,ARM.fwd],b);f.sp.twist=-.14*Math.sin(Math.PI*(b-.1));return f;},
- // 2. Fist pump: one fist punches the air on every beat, switching hands after four.
- b=>{const f=body(b,{dip:12,sway:10}),w=swapAt(b),pump=hit([ARM.up,ARM.load],b*2);f.L=blend(pump,ARM.hip,w);f.R=blend(ARM.hip,pump,w);f.sp.twist=.15*(1-2*w);f.hd.nod+=.04*onBeat(b-.2);return f;},
- // 3. Point & pull: point to the crowd, snap the fist back to the chest.
- b=>{const f=body(b,{dip:11,sway:9,yaw:.16}),w=swapAt(b),act=hit([ARM.point,ARM.pull],b);f.L=blend(act,ARM.guard,w);f.R=blend(ARM.guard,act,w);f.sp.twist=.12*(1-2*w)*(.6+.4*onBeat(b));return f;},
- // 4. Clap in front, then overhead.
- b=>{const f=body(b,{dip:11,sway:9}),w=sm(3.6,4.1,b),clap=blend(hit([ARM.clap,ARM.open],b*2,.32),hit([ARM.clapUp,ARM.openUp],b*2,.32),w);f.L=clap;f.R=clap;f.hd.nod-=.05*w;return f;},
- // 5. Hands up wave: both arms overhead, swinging with the hips.
- b=>{const f=body(b,{dip:9,sway:13,yaw:.06}),s=Math.sin(Math.PI*(b-.25));f.L={h:[.4+.22*s,.86,.14],e:[.8,.35,0]};f.R={h:[.4-.22*s,.86,.14],e:[.8,.35,0]};f.hip.roll*=1.6;f.hd.nod-=.06;return f;},
- // 6. Shimmy & body roll: shoulders shake twice per beat over a slow body wave.
- b=>{const f=body(b,{dip:0,sway:6,planted:true,yaw:.05}),roll=Math.sin(Math.PI*b);f.hip.y=-6-13*(.5+.5*Math.cos(Math.PI*b));f.hip.z=6*roll;f.sp.pitch=.12*Math.sin(Math.PI*(b-.2));f.sp.pitch2=.1*Math.sin(Math.PI*(b-.45));f.sp.twist=.11*Math.sin(Math.PI*4*b);f.hd.nod=.08*Math.sin(Math.PI*(b-.7));f.L=blend(ARM.shimmy,ARM.load,.25+.25*roll);f.R=blend(ARM.shimmy,ARM.load,.25-.25*roll);return f;},
- // 7. Knee lift: alternate knees on each beat, both fists punching down to the knee.
- b=>{const f=body(b,{dip:8,sway:7,lift:0,knee:38,inward:.12,yaw:.14}),arms=hit([ARM.punch,ARM.vee],b*2);f.L=arms;f.R=arms;f.sp.pitch=.15*onBeat(b);f.hd.nod+=.05*onBeat(b-.15);return f;},
- // 8. Jump: small hops on every beat, arms thrown up in a V in the air.
- b=>{const f=body(b,{dip:12,sway:3,planted:true,hop:10,yaw:.05}),arms=hit([ARM.load,ARM.vee],b*2,.35);f.L=arms;f.R=arms;f.hd.nod-=.04;return f;}
+ // 1. VinaHouse Bounce & Múa Quạt: flowing club fan-waves -> cross-body sweep.
+ b=>{
+  const f=body(b,{dip:15,sway:11,lift:7,yaw:.16,pitch:.05}),w=swapAt(b);
+  const fanA=hit([ARM.fanHi,ARM.fanLo],b,.42,.11,.035),fanB=hit([ARM.fanLo,ARM.fanHi],b,.42,.11,.035);
+  const sweep=hit([ARM.fanCross,ARM.fanOut],b*1,.38,.1,.03);
+  f.L=blend(fanA,sweep,w);f.R=blend(fanB,hit([ARM.fanOut,ARM.fanCross],b*1,.38,.1,.03),w);
+  f.sp.twist=-.18*Math.sin(Math.PI*(b-.1));
+  f.shL[0]+=.06*Math.sin(Math.PI*b);f.shR[0]-=.06*Math.sin(Math.PI*b);
+  return f;
+ },
+ // 2. EDM Drop Fist Pump & Shoulder Pop: single sky pump (L->R) finishing with double hype pump!
+ b=>{
+  const f=body(b,{dip:13,sway:12,lift:9,yaw:.15}),w=swapAt(b),both=sm(5.7,6.1,b);
+  const pump=hit([ARM.up,ARM.load],b*2,.34,.06,.025);
+  f.L=blend(blend(pump,ARM.hip,w),pump,both);
+  f.R=blend(blend(ARM.hip,pump,w),pump,both);
+  f.sp.twist=.17*(1-2*w)*(1-both);
+  const pop=.09*onBeat(b*2-.05);
+  f.shL[0]+=pop*(1-w+both);f.shR[0]+=pop*(w+both);
+  f.hd.nod+=.05*onBeat(b-.18);
+  return f;
+ },
+ // 3. Bar Swagger & Crowd Point ("Chỉ Khán Giả + Kéo Nhịp"): cool lean-back point & snap.
+ b=>{
+  const f=body(b,{dip:11,sway:12,lift:8,yaw:.19,pitch:.04}),w=swapAt(b);
+  const actA=hit([ARM.point,ARM.pull],b,.36,.09,.03),actB=hit([ARM.pointUp,ARM.pull],b,.36,.09,.03);
+  f.L=blend(actA,ARM.guard,w);f.R=blend(ARM.guard,actB,w);
+  f.sp.twist=.16*(1-2*w)*(.6+.4*onBeat(b));
+  f.hd.turn=.12*(1-2*w);f.hd.tilt+=.05*(1-2*w);
+  return f;
+ },
+ // 4. Sàn Nhảy Body Roll & Rapid Shimmy: fluid S-curve body wave -> double-time shoulder shimmy.
+ b=>{
+  const f=body(b,{dip:4,sway:8,planted:true,yaw:.08,pitch:0}),w=swapAt(b),roll=Math.sin(Math.PI*b);
+  // Phase A: deep cascading vertical body wave (head -> chest -> spine -> pelvis)
+  const waveY=-6-14*(.5+.5*Math.cos(Math.PI*b));
+  f.hip.y=blend(waveY,-8-9*onBeat(b),w);
+  f.hip.z=blend(8.5*roll,2*onBeat(b),w);
+  f.hip.pitch=blend(.11*Math.cos(Math.PI*(b-.08)),.03*onBeat(b),w);
+  f.sp.pitch=blend(.15*Math.sin(Math.PI*(b-.22)),.07*onBeat(b),w);
+  f.sp.pitch2=blend(.13*Math.sin(Math.PI*(b-.42)),.05*onBeat(b),w);
+  f.hd.nod=blend(.11*Math.sin(Math.PI*(b-.65)),.12*onBeat(b-.15),w);
+  // Phase B: rapid double-time shoulder shimmy!
+  const shim=Math.sin(Math.PI*4*b);
+  f.sp.twist=blend(.08*roll,.15*shim,w);
+  f.shL[0]+=.09*shim*w;f.shR[0]-=.09*shim*w;
+  f.shL[1]+=.11*shim*w;f.shR[1]-=.11*shim*w;
+  f.L=blend(arcPose(ARM.rollDown,ARM.rollUp,.5+.5*roll,.06),hit([ARM.shimmyIn,ARM.shimmyOut],b*2,.35,.04,.02),w);
+  f.R=blend(arcPose(ARM.rollDown,ARM.rollUp,.5-.5*roll,.06),hit([ARM.shimmyOut,ARM.shimmyIn],b*2,.35,.04,.02),w);
+  return f;
+ },
+ // 5. DJ Scratch & Drop Burst ("Quẩy Bar DJ"): turntable pulse -> cross-arm X-burst open!
+ b=>{
+  const f=body(b,{dip:13,sway:12,lift:8,yaw:.17,pitch:.05}),w=swapAt(b);
+  const djL=hit([ARM.djSpin,ARM.djPulse],b*2,.35,.05,.025),djR=hit([ARM.load,ARM.up],b,.4,.06,.02);
+  const burst=hit([ARM.crossIn,ARM.burstOut],b,.34,.1,.03);
+  f.L=blend(djL,burst,w);f.R=blend(djR,burst,w);
+  f.sp.pitch+=.06*onBeat(b)*(1-w)-.06*Math.sin(Math.PI*b)*w;
+  f.sp.twist=blend(-.14*Math.sin(Math.PI*b),0,w);
+  f.shL[1]+=blend(.07*Math.sin(Math.PI*2*b),-.08*Math.sin(Math.PI*b),w);
+  f.shR[1]+=blend(-.04,-.08*Math.sin(Math.PI*b),w);
+  return f;
+ },
+ // 6. Hands-Up Rave Wave & Overhead Clap ("Giơ Tay Quẩy Sàn").
+ b=>{
+  const f=body(b,{dip:10,sway:14,lift:9,yaw:.1}),w=sm(3.6,4.15,b),s=Math.sin(Math.PI*(b-.22));
+  const waveL={h:[.42+.24*s,.88+.06*Math.cos(Math.PI*b),.16],e:[.82,.36,.04],w:[.16+.12*s,.22*s,.12*s]};
+  const waveR={h:[.42-.24*s,.88-.06*Math.cos(Math.PI*b),.16],e:[.82,.36,.04],w:[.16-.12*s,-.22*s,-.12*s]};
+  const clapHi=hit([ARM.clapUp,ARM.openUp],b*2,.3,.05,.02);
+  f.L=blend(waveL,clapHi,w);f.R=blend(waveR,clapHi,w);
+  f.hip.roll*=1.45;f.hd.nod-=.06;
+  return f;
+ },
+ // 7. High-Energy Knee-Pop & Groove Clap ("Quẩy Nhiệt"): knee lifts -> swagger front claps.
+ b=>{
+  const w=swapAt(b),f=body(b,{dip:10,sway:9,lift:8*w,knee:33*(1-w),inward:.16,yaw:.16,pitch:.05});
+  const popArms=hit([ARM.punch,ARM.load],b*2,.34,.07,.025);
+  const clapFront=hit([ARM.clap,ARM.open],b*2,.3,.06,.02);
+  f.L=blend(popArms,clapFront,w);f.R=blend(popArms,clapFront,w);
+  f.sp.pitch+=.11*onBeat(b)*(1-w);
+  f.hd.nod+=.06*onBeat(b-.14);
+  return f;
+ },
+ // 8. Finale Rave Jump & Victory V-Burst: energetic hops with V-throw -> alternating sky pumps.
+ b=>{
+  const w=swapAt(b),f=body(b,{dip:13,sway:6+5*w,planted:w<.5,lift:8*w,hop:10*(1-w)+4*w,yaw:.08+.06*w,pitch:.04});
+  const veeBurst=hit([ARM.load,ARM.vee],b*2,.33,.08,.025);
+  const altL=hit([ARM.up,ARM.fanLo],b*2,.36,.09,.025),altR=hit([ARM.fanLo,ARM.up],b*2,.36,.09,.025);
+  f.L=blend(veeBurst,altL,w);f.R=blend(veeBurst,altR,w);
+  f.hd.nod-=.045;
+  return f;
+ }
 ];
-function mirrorFrame(f){return {...f,L:f.R,R:f.L,fL:f.fR,fR:f.fL,hip:{...f.hip,x:-f.hip.x,roll:-f.hip.roll,yaw:-f.hip.yaw},sp:{...f.sp,roll:-f.sp.roll,twist:-f.sp.twist},hd:{...f.hd,tilt:-f.hd.tilt,turn:-f.hd.turn}};}
-function danceFrame(phase,mirror){
- const beats=phase/catalog.duration*BEATS,index=Math.floor(beats/8),b=beats-index*8;
- // Each new move takes over from the previous one during its first beats.
- const frame=blend(MOVES[wrap(index-1,MOVES.length)](b+8),MOVES[wrap(index,MOVES.length)](b),sm(0,.6,b));
+function mirrorFrame(f){return {...f,L:f.R,R:f.L,fL:f.fR,fR:f.fL,shL:f.shR,shR:f.shL,hip:{...f.hip,x:-f.hip.x,roll:-f.hip.roll,yaw:-f.hip.yaw},sp:{...f.sp,roll:-f.sp.roll,twist:-f.sp.twist},hd:{...f.hd,tilt:-f.hd.tilt,turn:-f.hd.turn}};}
+// Subtle per-dancer personality so the 5 idols feel like a live crew, not identical clones.
+const DANCER_FLAIR=[
+ {lag:0,sway:1.05,nod:1.0,tilt:.015},
+ {lag:.025,sway:.96,nod:1.06,tilt:-.015},
+ {lag:-.02,sway:1.08,nod:1.08,tilt:.02},
+ {lag:.03,sway:1.0,nod:.96,tilt:-.02},
+ {lag:-.015,sway:1.1,nod:1.1,tilt:.01}
+];
+function danceFrame(phase,mirror,modelIndex=0){
+ const flair=DANCER_FLAIR[modelIndex%DANCER_FLAIR.length];
+ const beats=((phase/catalog.duration)*BEATS+flair.lag+BEATS)%BEATS,index=Math.floor(beats/8),b=beats-index*8;
+ // Smooth 0.75-beat crossfade between 8-counts so transitions feel fluid and musical.
+ const frame=blend(MOVES[wrap(index-1,MOVES.length)](b+8),MOVES[wrap(index,MOVES.length)](b),sm(0,.75,b));
+ frame.hip.x*=flair.sway;frame.hip.roll*=flair.sway;frame.hd.nod*=flair.nod;frame.hd.tilt+=flair.tilt;
  return mirror?mirrorFrame(frame):frame;
 }
-function solveArms(entry,frame){
+function solveArms(entry,frame,right,forward){
  const {actor,bones}=entry,H=catalog.height;
  const local=bone=>actor.worldToLocal(bone.getWorldPosition(vector()));
- const left=local(bones.leftUpper),right=local(bones.rightUpper),cx=(left.x+right.x)/2,cz=(left.z+right.z)/2+3;
+ const left=local(bones.leftUpper),rightS=local(bones.rightUpper),cx=(left.x+rightS.x)/2,cz=(left.z+rightS.z)/2+3;
  // Chest/belly volume measured from the shoulders, so it fits each model's own depth.
  const inside=(p,m=0)=>p.y>H*.42&&p.y<H*.76&&Math.abs(p.x-cx)<20+m&&p.z<cz+18+m&&p.z>cz-22;
  for(const side of ['left','right']){
@@ -198,8 +345,17 @@ function solveArms(entry,frame){
    target.z+=12;hint.z+=14;hint.x=cx+sign*Math.max(34,Math.abs(hint.x-cx));
   }
   aim(upper,elbow,joint.clone().sub(a),actor);aim(elbow,wrist,target.clone().sub(local(elbow)),actor);
-  // A relaxed hand follows the forearm instead of retaining a rigid bind-pose twist.
+  // Expressive wrist articulation: reset to clean forearm alignment, then apply fluid flick/fan/twist.
   const rest=entry.poseRest.find(r=>r.bone===wrist);wrist.quaternion.copy(rest.quaternion);wrist.updateWorldMatrix(false,false);
+  if(pose.w){
+   const [flickUp,fanSide,twist]=pose.w;
+   if(Math.abs(flickUp)>.005)worldRotate(wrist,right,THREE.MathUtils.clamp(flickUp,-.36,.36));
+   if(Math.abs(fanSide)>.005)worldRotate(wrist,forward,THREE.MathUtils.clamp(sign*fanSide,-.36,.36));
+   if(Math.abs(twist)>.005){
+    const forearmAxis=wrist.getWorldPosition(vector()).sub(elbow.getWorldPosition(vector())).normalize();
+    if(forearmAxis.lengthSq()>.5)worldRotate(wrist,forearmAxis,THREE.MathUtils.clamp(sign*twist,-.32,.32));
+   }
+  }
  }
 }
 function worldRotate(bone,axis,angle){
@@ -215,43 +371,72 @@ function aim(bone,child,direction,actor){
  bone.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(from,to));bone.updateWorldMatrix(false,true,true);
 }
 function solvePose(entry,phase){
- const {actor,bones,poseRest,legs}=entry,modelIndex=catalog.models.findIndex(m=>m.id===entry.model.id),f=danceFrame(phase,modelIndex%2===1);
+ const {actor,bones,poseRest,legs}=entry,modelIndex=catalog.models.findIndex(m=>m.id===entry.model.id),f=danceFrame(phase,modelIndex%2===1,modelIndex);
  for(const item of poseRest){item.bone.quaternion.copy(item.quaternion);item.bone.position.copy(item.position);}
  const yaw=f.hip.yaw;
- actor.position.set(f.hip.x,-8+f.hip.y,f.hip.z);actor.rotation.set(0,yaw,f.hip.roll);actor.updateMatrixWorld(true);
+ actor.rotation.order='YXZ';
+ actor.position.set(f.hip.x,-8+f.hip.y,f.hip.z);actor.rotation.set(f.hip.pitch||0,yaw,f.hip.roll);actor.updateMatrixWorld(true);
  const right=vector(1,0,0).applyQuaternion(actor.quaternion),forward=vector(0,0,1).applyQuaternion(actor.quaternion);
- // Shoulders counter-rotate against the hips; the chest follows the spine a moment later.
+ // Multi-segment spine wave & contrapposto: lower spine -> midSpine -> chest cascade.
  const chest=bones.chest&&bones.chest!==bones.spine?bones.chest:null;
- worldRotate(bones.spine,up,f.sp.twist-yaw*.6);
- worldRotate(bones.spine,right,f.sp.pitch);
- if(chest)worldRotate(chest,right,f.sp.pitch2);
- worldRotate(chest||bones.spine,forward,f.sp.roll);
+ const mid=bones.midSpine&&bones.midSpine!==bones.spine&&bones.midSpine!==chest?bones.midSpine:null;
+ const twistTotal=f.sp.twist-yaw*.62;
+ worldRotate(bones.spine,up,twistTotal*(mid?.4:.55));
+ worldRotate(bones.spine,right,f.sp.pitch*(mid?.6:.75));
+ worldRotate(bones.spine,forward,f.sp.roll*.35);
+ if(mid){
+  worldRotate(mid,up,twistTotal*.3);
+  worldRotate(mid,right,f.sp.pitch*.4+f.sp.pitch2*.35);
+  worldRotate(mid,forward,f.sp.roll*.35);
+ }
+ if(chest){
+  worldRotate(chest,up,twistTotal*(mid?.3:.45));
+  worldRotate(chest,right,f.sp.pitch2*(mid?.65:1));
+  worldRotate(chest,forward,f.sp.roll*(mid?.3:.65));
+ }else{
+  worldRotate(bones.spine,forward,f.sp.roll*.65);
+ }
+ // Natural clavicle / shoulder elevation & pop (scapular-humeral rhythm + shimmy).
+ for(const side of ['left','right']){
+  const clav=bones[side+'Shoulder'];if(!clav)continue;
+  const sign=side==='left'?1:-1,pose=side==='left'?f.L:f.R,sh=side==='left'?f.shL:f.shR;
+  const autoLift=pose.h[1]>.12?Math.min(.15,(pose.h[1]-.12)*.17):0;
+  const lift=THREE.MathUtils.clamp(autoLift+(sh?.[0]||0),-.12,.22);
+  const fwd=THREE.MathUtils.clamp((sh?.[1]||0)+(pose.h[2]-.35)*.08,-.14,.16);
+  if(Math.abs(lift)>.003)worldRotate(clav,forward,sign*lift);
+  if(Math.abs(fwd)>.003)worldRotate(clav,up,-sign*fwd);
+ }
  // Two-bone leg IK. Feet stay planted facing the audience while the hips twist above them.
- const longCoat=entry.model.id==='neuvillette';
  const centerX=(legs.left.base.x+legs.right.base.x)/2,centerZ=(legs.left.base.z+legs.right.base.z)/2,half=THREE.MathUtils.clamp(Math.abs(legs.left.base.x-legs.right.base.x)/2+13,23,28),targets={};
  let lowerBody=0;
  for(const side of ['left','right']){
   const leg=legs[side],foot=side==='left'?f.fL:f.fR,sign=side==='left'?1:-1;
-  // Keep Neuvillette's boots outside the long coat even on the inward step.
-  const target=vector(centerX+sign*(half*foot.o+(longCoat?18:0)),leg.base.y+foot.l,centerZ+foot.f);
+  const target=vector(centerX+sign*(half*foot.o),leg.base.y+Math.max(0,foot.l),centerZ+foot.f);
   const hipPoint=leg.upper.getWorldPosition(vector()),reach=(leg.upperLength+leg.lowerLength)*.985,horizontal=(hipPoint.x-target.x)**2+(hipPoint.z-target.z)**2;
   lowerBody=Math.max(lowerBody,hipPoint.y-target.y-Math.sqrt(Math.max(1,reach*reach-horizontal)));targets[side]=target;
  }
- actor.position.y-=Math.max(0,lowerBody)+(longCoat?5:0);actor.updateMatrixWorld(true);
+ actor.position.y-=Math.max(0,lowerBody);actor.updateMatrixWorld(true);
  for(const side of ['left','right']){
   const leg=legs[side],hipPoint=leg.upper.getWorldPosition(vector()),target=targets[side],delta=target.clone().sub(hipPoint),distance=THREE.MathUtils.clamp(delta.length(),Math.abs(leg.upperLength-leg.lowerLength)+.1,(leg.upperLength+leg.lowerLength)*.999),axis=delta.normalize();
   // Knees track over the toes, opening slightly outwards like a real club bounce.
-  const pole=vector((side==='left'?1:-1)*(longCoat?.75:.3),0,1),bend=pole.addScaledVector(axis,-pole.dot(axis)).normalize(),along=(leg.upperLength**2-leg.lowerLength**2+distance**2)/(2*distance),rise=Math.sqrt(Math.max(0,leg.upperLength**2-along**2));
+  const pole=vector((side==='left'?1:-1)*.32,0,1),bend=pole.addScaledVector(axis,-pole.dot(axis)).normalize(),along=(leg.upperLength**2-leg.lowerLength**2+distance**2)/(2*distance),rise=Math.sqrt(Math.max(0,leg.upperLength**2-along**2));
   const knee=hipPoint.clone().addScaledVector(axis,along).addScaledVector(bend,rise);
   aim(leg.upper,leg.knee,knee.clone().sub(hipPoint));aim(leg.knee,leg.ankle,target.clone().sub(leg.knee.getWorldPosition(vector())));
   const parent=leg.ankle.parent.getWorldQuaternion(new THREE.Quaternion()).invert();leg.ankle.quaternion.copy(parent.multiply(leg.neutral));leg.ankle.updateWorldMatrix(false,false);
  }
- solveArms(entry,f);
- // The head nods just after the beat, tilts with the sway and keeps facing the audience.
+ solveArms(entry,f,right,forward);
+ // Neck + Head cascade: split motion across neck (40%) and head (60%) for fluid follow-through.
+ const headYaw=-yaw*.5-f.sp.twist*.72+f.hd.turn;
+ if(bones.neck){
+  worldRotate(bones.neck,up,headYaw*.38);
+  worldRotate(bones.neck,right,f.hd.nod*.42);
+  worldRotate(bones.neck,forward,f.hd.tilt*.4);
+ }
  if(bones.head){
-  worldRotate(bones.head,up,-yaw*.5-f.sp.twist*.7+f.hd.turn);
-  worldRotate(bones.head,right,f.hd.nod);
-  worldRotate(bones.head,forward,f.hd.tilt);
+  const share=bones.neck?.62:1;
+  worldRotate(bones.head,up,headYaw*share);
+  worldRotate(bones.head,right,f.hd.nod*(bones.neck?.58:1));
+  worldRotate(bones.head,forward,f.hd.tilt*(bones.neck?.6:1));
  }
  actor.updateMatrixWorld(true);
  entry.handRange??={min:Infinity,max:-Infinity};for(const side of ['left','right']){const y=actor.worldToLocal(bones[side+'Wrist'].getWorldPosition(vector())).y;entry.handRange.min=Math.min(entry.handRange.min,y);entry.handRange.max=Math.max(entry.handRange.max,y);}
@@ -270,14 +455,23 @@ function poseActor(entry,placement,time,paused){
  actor.position.copy(a.position).lerp(b.position,blend).add(vector(placement.x,placement.y,placement.z));actor.quaternion.copy(a.quaternion).slerp(b.quaternion,blend);
  for(let i=0;i<poseRest.length;i++)poseRest[i].bone.quaternion.copy(a.bones[i]).slerp(b.bones[i],blend);
  actor.updateMatrixWorld(true);
- // Gift reaction: smile and tilt the head playfully to the side.
+ // Gift reaction: bright smile, playful rhythmic head engagement & hyped shoulder bounce.
  const glow=placement.glow||0;
  for(const mesh of entry.smile)mesh.morphTargetInfluences[0]=glow;
  entry.glow.uGlow.value=glow;entry.glow.uGlowFloor.value=actor.position.y;
- if(glow>0&&bones.head){
-  const tilt=Math.sin(time/1000*Math.PI*148/60)*.03;
-  worldRotate(bones.head,vector(1,0,0).applyQuaternion(actor.quaternion),.03*glow);
-  worldRotate(bones.head,vector(0,0,1).applyQuaternion(actor.quaternion),(.11+tilt)*glow);
+ if(glow>0){
+  const beatAngle=time/1000*Math.PI*148/60,nod=.045*Math.pow(.5+.5*Math.cos(beatAngle*2),1.5),tilt=Math.sin(beatAngle)*.055;
+  const rightAxis=vector(1,0,0).applyQuaternion(actor.quaternion),fwdAxis=vector(0,0,1).applyQuaternion(actor.quaternion);
+  if(bones.neck){
+   worldRotate(bones.neck,rightAxis,(.015+nod*.4)*glow);
+   worldRotate(bones.neck,fwdAxis,(.04+tilt*.4)*glow);
+  }
+  if(bones.head){
+   worldRotate(bones.head,rightAxis,(.03+nod*.6)*glow);
+   worldRotate(bones.head,fwdAxis,(.095+tilt*.6)*glow);
+  }
+  if(bones.leftShoulder)worldRotate(bones.leftShoulder,fwdAxis,(.04+.035*Math.sin(beatAngle*2))*glow);
+  if(bones.rightShoulder)worldRotate(bones.rightShoulder,fwdAxis,-(.04-.035*Math.sin(beatAngle*2))*glow);
  }
  entry.hands=[bones.leftWrist,bones.rightWrist].map(b=>b.getWorldPosition(vector()).toArray());
  const hand=actor.worldToLocal(bones.rightWrist.getWorldPosition(vector())),forearm=actor.worldToLocal(bones.rightElbow.getWorldPosition(vector())),axis=hand.clone().sub(forearm).normalize();
@@ -293,10 +487,14 @@ function poseActor(entry,placement,time,paused){
 api.prepare=(pose,time,config,colors=['#ee38c8','#38dcff','#7650ff'])=>{
  if(!api.ready||config?.enabled===false){frameActors=[];return;}
  const placements=catalog.formation(config,time),phase=catalog.clock(config,time).phase;
- const desired=Math.max(...placements.map(p=>globalThis.ClubCamera.project([p.x,p.y,p.z],pose).scale*390*1.5)),need=desired*1.3,sizes=[256,384,512,768,1024],tile=need<=TILE&&need>=TILE*.7?TILE:sizes.find(s=>s>=need)||1024;
+ const desired=Math.max(...placements.map(p=>globalThis.ClubCamera.project([p.x,p.y,p.z],pose).scale*390*1.5)),need=desired*1.3,sizes=[384,512,768,1024],tile=need<=TILE&&need>=TILE*.7?TILE:sizes.find(s=>s>=need)||1024;
  if(tile!==TILE){TILE=tile;renderer.setSize(TILE*5,TILE,false);}
  camera.position.set((pose.targetX||0)+Math.sin(pose.yaw)*pose.distance,pose.height,(pose.targetZ??450)+Math.cos(pose.yaw)*pose.distance);
  camera.lookAt(pose.targetX||0,pose.targetY??55,pose.targetZ??450);camera.zoom=pose.zoom||1;
+ // Sync stage rim light color & pulse with club lighting so 3D dancers blend into the room.
+ const beat=time/1000*148/60,pulse=.65+.35*Math.pow(1-beat%1,2);
+ tmpColor.set(colors[Math.floor(beat)%colors.length]);
+ rim.color.copy(tmpRimBase).lerp(tmpColor,.55);rim.intensity=1.05+.35*pulse;
  renderer.setScissorTest(false);renderer.setViewport(0,0,TILE*5,TILE);renderer.clear(true,true,true);renderer.setScissorTest(true);
  frameActors=[];
  for(const actor of api.actors)actor.actor.visible=false;
@@ -308,8 +506,7 @@ api.prepare=(pose,time,config,colors=['#ee38c8','#38dcff','#7650ff'])=>{
   if(p.depth<100||w<=0||h<=0){for(const trail of entry.trail)trail.length=0;continue;}
   const focus=config.focus,glow=focus&&focus.slot===placement.slot&&time>=focus.startedAt&&time<focus.until?THREE.MathUtils.smoothstep(Math.min((time-focus.startedAt)/700,(focus.until-time)/800),0,1):0;
   poseActor(entry,{...placement,phase,glow},time,config.pausedAt!==null);entry.actor.visible=true;
-  const beat=time/1000*148/60,color=new THREE.Color(colors[Math.floor(beat)%colors.length]),pulse=.65+.35*Math.pow(1-beat%1,2);
-  entry.handLight.tube.material.color.copy(color).lerp(new THREE.Color(0xffffff),.25*pulse);entry.handLight.halo.material.color.copy(color);entry.handLight.halo.material.opacity=.12+.16*pulse;
+  entry.handLight.tube.material.color.copy(tmpColor).lerp(tmpWhite,.25*pulse);entry.handLight.halo.material.color.copy(tmpColor);entry.handLight.halo.material.opacity=.12+.16*pulse;
   camera.setViewOffset(720,1280,x-(pose.shiftX||0),y+140,w,h);camera.updateProjectionMatrix();
   renderer.setViewport(index*TILE,0,TILE,TILE);renderer.setScissor(index*TILE,0,TILE,TILE);renderer.render(scene,camera);
   entry.actor.visible=false;
@@ -323,10 +520,21 @@ api.draw=(c,id)=>{
  if(glow>0)drawUplight(c,frame,false);
  c.save();c.globalCompositeOperation='screen';
  const color=placement.color,gradient=c.createRadialGradient(p.x,p.y,1,p.x,p.y,Math.max(2,80*p.scale));gradient.addColorStop(0,color+'65');gradient.addColorStop(1,color+'00');c.fillStyle=gradient;c.beginPath();c.ellipse(p.x,p.y,80*p.scale,28*p.scale,0,0,Math.PI*2);c.fill();
- c.strokeStyle=color;c.shadowColor=color;c.shadowBlur=12;c.lineWidth=2;c.beginPath();c.ellipse(p.x,p.y,62*p.scale,18*p.scale,0,0,Math.PI*2);c.stroke();
+ // Two-pass additive neon ring & hand trails (avoids expensive per-segment shadowBlur).
+ c.strokeStyle=color;c.lineCap='round';
+ c.globalAlpha=.28;c.lineWidth=6;c.beginPath();c.ellipse(p.x,p.y,62*p.scale,18*p.scale,0,0,Math.PI*2);c.stroke();
+ c.globalAlpha=.92;c.lineWidth=2;c.beginPath();c.ellipse(p.x,p.y,62*p.scale,18*p.scale,0,0,Math.PI*2);c.stroke();
  for(const trail of entry.trail)if(trail.length>1){
-  for(let i=1;i<trail.length;i++){const a=globalThis.ClubCamera.project(trail[i-1].point,api.pose),b=globalThis.ClubCamera.project(trail[i].point,api.pose);c.globalAlpha=Math.max(0,1-(lastTime-trail[i].time)/700)*.65;c.lineWidth=2.5+3*p.scale;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();if(i%3===0){c.fillStyle=color;c.globalAlpha*=.5;c.beginPath();c.ellipse(b.x,b.y,3+2*p.scale,2+2*p.scale,0,0,Math.PI*2);c.fill();}}
-  const hand=globalThis.ClubCamera.project(trail.at(-1).point,api.pose);c.globalAlpha=.85;c.fillStyle=color;c.shadowBlur=16;c.beginPath();c.arc(hand.x,hand.y,2.5+2*p.scale,0,Math.PI*2);c.fill();
+  const pts=trail.map(pt=>globalThis.ClubCamera.project(pt.point,api.pose));
+  for(let i=1;i<pts.length;i++){
+   const alpha=Math.max(0,1-(lastTime-trail[i].time)/700);if(alpha<=.02)continue;
+   const a=pts[i-1],b=pts[i],lw=2.2+2.6*p.scale;
+   c.globalAlpha=alpha*.24;c.lineWidth=lw*2.6;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+   c.globalAlpha=alpha*.72;c.lineWidth=lw;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+  }
+  const hand=pts[pts.length-1],r=2.5+2*p.scale;
+  c.globalAlpha=.3;c.fillStyle=color;c.beginPath();c.arc(hand.x,hand.y,r*2.4,0,Math.PI*2);c.fill();
+  c.globalAlpha=.92;c.fillStyle='#ffffff';c.beginPath();c.arc(hand.x,hand.y,r*.85,0,Math.PI*2);c.fill();
  }
  c.restore();
  if(placement.moving){c.save();c.globalAlpha=.12;for(let i=1;i<=2;i++)c.drawImage(canvas,index*TILE,0,TILE,TILE,x-i*14,y+i*3,w,h);c.restore();}
@@ -380,6 +588,7 @@ const prepare=api.prepare;api.prepare=(pose,...args)=>{api.pose=pose;try{prepare
  try{
   renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(1);renderer.setSize(TILE*5,TILE,false);renderer.setClearColor(0x000000,0);renderer.autoClear=false;renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;
   // Sequential decoding limits simultaneous model/texture allocations.
   for(const model of catalog.models)api.actors.push(await loadActor(model));
   scene.updateMatrixWorld(true);scene.matrixWorldAutoUpdate=false;
