@@ -4,7 +4,7 @@ const event=(event,extra={})=>({event,data:{uniqueId:"alice",nickname:"Ánh <scr
 test("only join commands enter the floor; Vietnamese commands work",()=>{
  const c=new ClubState();assert.equal(c.event(event("chat",{comment:"hello"})),false);
  c.event(event("chat",{comment:"hey"}));assert.equal(c.snapshot().users.length,1);
- const variant=c.users.get("alice").variant;c.event(event("chat",{comment:"đổi nv"}));assert.equal(c.users.get("alice").variant,(variant+1)%require('./character-catalog').count);
+ const variant=c.users.get("alice").variant;c.event(event("chat",{comment:"đổi nv"}));assert.equal(c.users.get("alice").variant,require('./character-catalog').nextId(variant));
  c.event(event("chat",{comment:"zoom"}));assert.equal(c.focus.id,"alice");
 });
 test("gift streaks score once on completion, repeated message IDs are ignored",()=>{
@@ -39,8 +39,10 @@ test("invalid values cannot poison coin totals and unknown events are ignored",(
 test("HTTP server serves assets, syncs SSE, persists real settings and restricts file access",async()=>{
  const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),{spawn}=require("node:child_process"),net=require("node:net");
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),"neon-room-test-"));
- for(const file of ["server.js","engine.js","tikfinity-bridge.js","source-monitor.js","camera.js","wing-catalog.js","sword-catalog.js","firework-catalog.js","character-catalog.js","dance-motion.js","dancer-catalog.js","dancer-controls.js","dancers-3d.js","dancers.css","app.js","index.html","style.css","dance-controls.css","wings.css"])fs.copyFileSync(path.join(__dirname,file),path.join(temp,file));
- fs.mkdirSync(path.join(temp,"assets"));fs.copyFileSync(path.join(__dirname,"assets","stage-dancers.png"),path.join(temp,"assets","stage-dancers.png"));fs.copyFileSync(path.join(__dirname,"assets","fantasy-wings-extra.png"),path.join(temp,"assets","fantasy-wings-extra.png"));fs.copyFileSync(path.join(__dirname,"assets","fantasy-wings.png"),path.join(temp,"assets","fantasy-wings.png"));fs.copyFileSync(path.join(__dirname,"assets","meme-heads.png"),path.join(temp,"assets","meme-heads.png"));
+ for(const file of ["server.js","engine.js","tikfinity-bridge.js","source-monitor.js","camera.js","wing-catalog.js","sword-catalog.js","firework-catalog.js","character-catalog.js","floor-art.js","stage-duo.js","dance-motion.js","dancer-catalog.js","dancer-controls.js","dancers-3d.js","dancers.css","app.js","index.html","style.css","dance-controls.css","wings.css"])fs.copyFileSync(path.join(__dirname,file),path.join(temp,file));
+ fs.mkdirSync(path.join(temp,"assets"));
+ for(const file of ["stage-ivory.png","stage-faces.png"])fs.copyFileSync(path.join(__dirname,"assets",file),path.join(temp,"assets",file));
+ fs.copyFileSync(path.join(__dirname,"assets","stage-dancers.png"),path.join(temp,"assets","stage-dancers.png"));fs.copyFileSync(path.join(__dirname,"assets","fantasy-wings-extra.png"),path.join(temp,"assets","fantasy-wings-extra.png"));fs.copyFileSync(path.join(__dirname,"assets","fantasy-wings.png"),path.join(temp,"assets","fantasy-wings.png"));fs.copyFileSync(path.join(__dirname,"assets","meme-heads.png"),path.join(temp,"assets","meme-heads.png"));
  fs.copyFileSync(path.join(__dirname,"assets","stage-dancers-roll.png"),path.join(temp,"assets","stage-dancers-roll.png"));fs.cpSync(path.join(__dirname,"assets","swords"),path.join(temp,"assets","swords"),{recursive:true});
  fs.mkdirSync(path.join(temp,'assets','characters'));for(const c of require('./character-catalog').characters)if(c.asset)fs.copyFileSync(path.join(__dirname,'assets','characters',c.asset),path.join(temp,'assets','characters',c.asset));
  const isolatedUpstream=path.join(temp,'no-live-upstream.cjs');fs.writeFileSync(isolatedUpstream,'globalThis.WebSocket=class extends EventTarget{close(){}};');
@@ -51,7 +53,7 @@ test("HTTP server serves assets, syncs SSE, persists real settings and restricts
   const root=`http://127.0.0.1:${port}`;
   for(const route of ['/','/index.html','/#tiktok.studio']){const response=await fetch(root+route,{headers:{Origin:'null'}});assert.equal(response.status,200);assert.equal(response.headers.get('access-control-allow-origin'),'*');}
   for(const route of ['/api/state','/app.js'])assert.equal((await fetch(root+route,{headers:{Origin:'null'}})).headers.get('access-control-allow-origin'),null);
-  for(const route of ["/","/app.js","/camera.js","/wing-catalog.js","/style.css","/dance-controls.css","/assets/meme-heads.png","/assets/fantasy-wings.png","/assets/fantasy-wings-extra.png","/assets/stage-dancers.png","/wings.css"]){const r=await fetch(root+route);assert.equal(r.status,200);assert.ok((await r.arrayBuffer()).byteLength>100);}
+  for(const route of ["/","/app.js","/floor-art.js","/stage-duo.js","/camera.js","/wing-catalog.js","/style.css","/dance-controls.css","/assets/meme-heads.png","/assets/fantasy-wings.png","/assets/fantasy-wings-extra.png","/assets/stage-dancers.png","/assets/stage-ivory.png","/assets/stage-faces.png","/wings.css"]){const r=await fetch(root+route);assert.equal(r.status,200);assert.ok((await r.arrayBuffer()).byteLength>100);}
   assert.equal((await fetch(root+"/api/avatar?id=nobody")).status,404);
   for(const sword of require("./sword-catalog").tiers){const art=await fetch(root+"/assets/swords/"+sword.image);assert.equal(art.status,200,sword.image);assert.equal(art.headers.get("content-type"),"image/png");}
   const stageRoll=await fetch(root+"/assets/stage-dancers-roll.png");assert.equal(stageRoll.status,200);assert.ok((await stageRoll.arrayBuffer()).byteLength>100);
@@ -209,8 +211,26 @@ test('camera continues through center to the left even when resume is pressed re
  camera.migrateSweep(legacy,240000,time);assert.equal(legacy.cameraSweepPeriod,200000);assert.ok(Math.abs(camera.view(legacy,time).yaw-oldYaw)<1e-10);
 });
 
-test('named characters join, cycle through all twenty-eight models and retain their look with VIP gifts',()=>{
- const catalog=require('./character-catalog');assert.equal(catalog.count,28);
+test('retired chibis leave the rotation and saved viewers retain their rewards',()=>{
+ const catalog=require('./character-catalog');
+ for(const comment of ['zhongli','neuvillette','neuvilette','neuvillete']){
+  assert.equal(new ClubState().event(event('chat',{comment})),false);
+ }
+ const users=[11,12,13,30,31].map(variant=>({id:'viewer'+variant,variant,seed:2,coins:100,score:91}));
+ const c=new ClubState({settings:{handProps:'all'},users});
+ assert.equal(c.settings.handProps,'mixed');
+ c.control('settings',{handProps:'all'});
+ assert.equal(c.settings.handProps,'mixed');
+ assert.deepEqual(c.save().users.map(u=>u.variant),[28,29,13,30,31]);
+ assert.ok(c.save().users.every(u=>u.coins===100&&u.wings&&u.score===91&&u.seed===2));
+ let variant=0;
+ for(const id of [...catalog.characters.slice(1).map(c=>c.id),0]){
+  variant=catalog.nextId(variant);
+  assert.equal(variant,id);
+ }
+});
+test('named characters join, cycle through all thirty models and retain their look with VIP gifts',()=>{
+ const catalog=require('./character-catalog');assert.equal(catalog.count,30);
  for(const name of catalog.characters.flatMap(c=>c.aliases||[])){
   const c=new ClubState(),character=catalog.forCommand(name);assert.equal(c.event(event('chat',{comment:name})),true);
   const u=c.users.get('alice');assert.equal(u.variant,character.id);assert.equal(u.onFloor,true);
@@ -218,10 +238,10 @@ test('named characters join, cycle through all twenty-eight models and retain th
   c.event(event('gift',{diamondCount:50}));assert.equal(u.variant,character.id);assert.equal(c.snapshot().top[0].variant,character.id);
   assert.equal(new ClubState(c.save()).users.get('alice').variant,character.id);
  }
- const c=new ClubState();assert.equal(catalog.characters.filter(x=>x.custom).length,23);for(const character of catalog.characters.filter(x=>x.custom)){assert.equal(c.control('character',{variant:character.id}),true);assert.ok(c.snapshot().users.some(u=>u.variant===character.id&&u.demo));assert.equal(c.users.get(c.lastCharacterId).variant,character.id);}
+ const c=new ClubState();assert.equal(catalog.characters.filter(x=>x.custom).length,25);for(const character of catalog.characters.filter(x=>x.custom)){assert.equal(c.control('character',{variant:character.id}),true);assert.ok(c.snapshot().users.some(u=>u.variant===character.id&&u.demo));assert.equal(c.users.get(c.lastCharacterId).variant,character.id);}
  const real=c.ensure({uniqueId:'real',nickname:'Real viewer'});real.coins=77;const previous=real.variant;
  assert.equal(c.control('character',{variant:5,recipientId:'real'}),false);assert.equal(real.variant,previous);assert.equal(real.coins,77);
- for(const variant of [-1,catalog.count,'5',null])assert.equal(c.control('character',{variant}),false);
+ for(const variant of [-1,11,12,32,'5',null])assert.equal(c.control('character',{variant}),false);
  const first=c.snapshot().users.find(u=>u.demo);assert.equal(c.control('character',{variant:8,recipientId:first.id}),true);assert.equal(c.users.get(first.id).variant,8);
  c.control('clearDemo');assert.equal(c.users.size,1);
 });

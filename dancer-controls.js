@@ -1,6 +1,6 @@
 (function(){
  const $=id=>document.getElementById(id),catalog=globalThis.DancerCatalog,fields=[],notes=[];
- let command,now,snapshot,editing=false,audioLock=false,programmaticSeek=false,lastSignature='';
+ let command,now,snapshot,editing=false,lastSignature='';
  const api={};globalThis.DancerControls=api;
  api.init=(send,clock,isControl)=>{
   command=send;now=clock;
@@ -24,22 +24,76 @@
    const result=await command('dancerSettings',value);if(result?.ok){editing=false;$('dancerGiftStatus').textContent='Đã lưu đội hình và quà cho 5 vị trí. Các ô chưa gán quà sẽ không nhận nhầm quà khác.';}
    else $('dancerGiftStatus').textContent='Chưa lưu được. Kiểm tra tên/mã quà không trùng nhau và mã chỉ có chữ số.';
   };
-  const audio=$('dancerMusic');
-  const seekAudio=time=>{if(Math.abs(audio.currentTime-time)>.001){programmaticSeek=true;audio.currentTime=time;}};
-  $('btnDancerStart').onclick=async()=>{
-   audioLock=true;$('music')?.pause();seekAudio(0);const promise=audio.play();await command('dancerPlayback',{playing:true,restart:true});await promise.catch(error=>{$('dancerGiftStatus').textContent='Chưa phát được nhạc: '+error.message;});audioLock=false;
-  };
-  if(isControl){
-   audio.onplay=()=>{$('music')?.pause();if(!audioLock)command('dancerPlayback',{playing:true,seek:Math.min(catalog.duration,audio.currentTime)});};
-   audio.onpause=()=>{if(!audioLock)command('dancerPlayback',{playing:false});};
-   audio.onseeked=()=>{if(programmaticSeek){programmaticSeek=false;return;}if(!audioLock)command('dancerPlayback',{playing:!audio.paused,seek:Math.min(catalog.duration,audio.currentTime)});};
-  }
-  if(isControl)setInterval(()=>{
-   const model=globalThis.Dancer3D,config=snapshot?.dancers;
-   $('dancerLoadStatus').textContent=!snapshot?.features?.dancers3D?'Chạy lại start.bat để dùng sân khấu 3D.':model?.error?'Model 3D: '+model.error:model?.ready?'Đã tải đủ 5 model 3D · Neuvillette / Zhongli phía trước · 3 người phía sau đổi chỗ cuối lượt.':`Đang tải model 3D ${model?.loaded||0}/5…`;
-   if(config&&!audio.paused&&!audio.seeking&&config.pausedAt===null){const phase=catalog.clock(config,now()).phase,delta=Math.abs(phase-audio.currentTime);if(delta>.22&&delta<catalog.duration-1)seekAudio(phase);}
-  },1000);
+  if(isControl)initPlayer();
  };
+
+ function initPlayer(){
+  const audio=$('dancerMusic'),status=$('dancerGiftStatus');
+  let playing=false,aligning=false,round=-1,pending=0;
+  const current=()=>catalog.clock(snapshot.dancers,now());
+  async function playback(value){
+   pending++;
+   try{await command('dancerPlayback',value);}
+   finally{pending--;}
+  }
+  function seek(time){
+   if(Math.abs(audio.currentTime-time)<.02)return;
+   aligning=true;
+   audio.currentTime=time;
+  }
+  function select(clock){
+   round=clock.round;
+   $('dancerTrack').textContent='Đang nhảy · '+clock.routine.name+'   /   Tiếp theo · '+clock.next.name;
+   if(audio.getAttribute('src')!==clock.routine.audio){
+    aligning=false;
+    audio.src=clock.routine.audio;
+   }else seek(clock.phase);
+   if(playing)audio.play().catch(error=>{
+    if(error.name==='AbortError')return;
+    playing=false;
+    status.textContent='Chưa phát được nhạc. Hãy thử bấm Phát nhạc lại.';
+   });
+  }
+  // The shared clock keeps rotating even when this tab has no audio enabled.
+  function sync(){
+   if(!snapshot?.dancers||pending||audio.seeking)return;
+   const clock=current();
+   if(clock.round!==round)select(clock);
+   else if(playing&&!audio.paused&&audio.readyState&&Math.abs(clock.phase-audio.currentTime)>.2)seek(clock.phase);
+  }
+  audio.onloadedmetadata=()=>{
+   if(!pending&&snapshot?.dancers&&current().round===round)seek(current().phase);
+  };
+  audio.onerror=()=>{
+   playing=aligning=false;
+   status.textContent='Không tải được nhạc. Hãy đóng máy chủ cũ, chạy lại start.bat rồi tải lại trang.';
+  };
+  audio.onplay=()=>{
+   $('music')?.pause();
+   if(playing)return;
+   playing=true;
+   playback({playing:true,seek:audio.currentTime});
+  };
+  audio.onpause=()=>{
+   if(audio.ended||!audio.paused||!audio.readyState)return;
+   playing=false;
+   playback({playing:false});
+  };
+  audio.onseeked=()=>{
+   if(!aligning&&snapshot?.dancers)playback({playing,seek:Math.min(current().routine.duration,audio.currentTime)});
+   aligning=false;
+  };
+  $('btnDancerStart').onclick=()=>{
+   playing=true;
+   playback({playing:true,restart:true});
+   select(catalog.clock({},0));
+  };
+  setInterval(sync,100);
+  setInterval(()=>{
+   const model=globalThis.Dancer3D;
+   $('dancerLoadStatus').textContent=!snapshot?.features?.dancers3D?'Chạy lại start.bat để dùng sân khấu 3D.':model?.error?'Model 3D: '+model.error:model?.ready?'Đã tải đủ 5 model 3D.':'Đang tải model '+(model?.loaded||0)+'/5…';
+  },1000);
+ }
  api.update=next=>{
   snapshot=next;const config=next.dancers;if(!config)return;
   $('dancerGiftNote').hidden=config.enabled===false;

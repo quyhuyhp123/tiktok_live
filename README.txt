@@ -70,10 +70,16 @@ KIỂM TRA ĐỘ NÉT
 LỆNH CHAT
 hey / 1 / nhảy / nhay / dance : vào sàn và nhảy
 zoom / to len               : camera zoom tại vị trí trong khoảng 4 giây
-đổi nv / doi nv             : đổi giữa 14 kiểu nhân vật
-furina / klee / ironman / hulk : chọn thẳng nhân vật mới (iron man cũng dùng được)
-wanderer / mitya / neuvillette / zhongli / venti : chọn nhân vật Genshin tương ứng
-neuvilette cũng được nhận như neuvillette.
+đổi nv / doi nv             : đổi giữa 30 kiểu nhân vật
+furina / ironman / hulk : chọn thẳng nhân vật mới (iron man cũng dùng được)
+mitya / venti chọn các chibi tương ứng.
+Có thể chat tên đầy đủ hoặc dùng lệnh nhanh để chọn sáu meme mới.
+- shiba chọn Cún Khinh Bỉ
+- mèo chọn Mèo Cạn Lời
+- hóng drama chọn Gấu Hóng Drama
+- ếch chọn Ếch Hết Tiền
+- tăng ca chọn Thỏ Tăng Ca
+- capy chọn Capybara Phật Hệ
 đi vòng / di vong           : đi quanh sàn 10 giây
 nhỏ lại / nho lai           : bỏ zoom của chính mình
 camera                     : đổi góc bố trí sàn
@@ -107,16 +113,14 @@ DỮ LIỆU VÀ GIỚI HẠN
   Note ghi đủ sáu mốc cánh và phân biệt xu cộng dồn với xu từng lượt; tự lấy mốc từ danh mục cánh/kiếm.
 - Phần chân màn LIVE gom thông báo, lời mời chat hey và số người vào một bảng nền tối viền neon.
   Tên club ở chân màn đồng bộ với tên đã đặt. Nhãn góc camera trên màn LIVE đã được gỡ.
-- Có 5 mẫu meme và 9 mẫu chibi: Furina, Klee, Iron Man, Hulk,
-  Wanderer, Mitya, Neuvillette, Zhongli và Venti.
+- Có 30 mẫu gồm 25 meme và 5 chibi. Hai vị trí cũ của Klee và Wanderer nay là Cún Khinh Bỉ và Mèo Cạn Lời.
   Người mới vào được chọn ngẫu nhiên; chat tên nhân vật để chọn hoặc đổi nv để luân phiên.
-  Mục NHÂN VẬT MỚI có chín nút thêm người thử. Cánh, VIP, Rose và phi kiếm dùng được với cả 14 mẫu.
+  Mục NHÂN VẬT MỚI có 25 nút thêm người thử. Sáu meme mới nằm ở đầu danh sách. Cánh, VIP, Rose và phi kiếm dùng được với cả 30 mẫu.
   Finger Heart giữ nguyên mẫu nhân vật mới đang chọn.
-  Neuvillette và Zhongli: tay ngang hông, đấm đan chéo xuống phía trước và lắc hông.
   Furina: hai tay ngang vai, nắm tay đấm xen kẽ lên xuống.
   Venti: lảo đảo qua hai bên, bước chân loạng choạng và vung tay kiểu say rượu.
   Các điệu riêng được giữ khi nhảy trên sàn và bục; lên phi kiếm chuyển sang giữ thăng bằng.
-  Wanderer và Mitya dùng các động tác ngẫu nhiên theo nhịp sàn.
+  Mitya dùng các động tác ngẫu nhiên theo nhịp sàn.
 - Có ba bục trước bàn DJ NR: TOP 1 giữa cao nhất, TOP 2 trái, TOP 3 phải.
   Bục DJ phía sau được nâng cao và mở rộng, có bàn DJ hai mâm đĩa và mixer.
   Bục sau hiện rộng 1.680, sâu 400 đơn vị; hai vũ công cách DJ 470 đơn vị mỗi bên.
@@ -136,8 +140,7 @@ DỮ LIỆU VÀ GIỚI HẠN
   Người thử không lưu. Sau khởi động lại, giữ điểm nhưng sàn chờ người xem vào lại.
 - Hai nguồn OBS và bảng điều khiển nhận chung trạng thái từ máy chủ.
 - “Bắt đầu phiên mới” có hộp xác nhận xóa bảng điểm của phiên hiện tại.
-- Đây là sân khấu 2.5D Canvas với nhân vật meme và vũ công sprite, không phải mô hình 3D
-  hoặc video DJ của ảnh mẫu. Không kèm nhạc. Nhịp nhảy là hoạt ảnh lập trình.
+- Canvas hiển thị người xem và hai vũ công cạnh DJ. WebGL hiển thị nhóm 5 dancer 3D. Nhịp sàn dùng BPM đặt trên bảng điều khiển.
 - Ảnh preview-live.png và preview-control.png minh họa chế độ thử.
 - preview-characters.png: bộ mặt meme gấu trúc cười đểu, cười lớn,
   khóc cười, đầu nấm và gấu trúc VIP. Chat “đổi nv” để đổi mẫu.
@@ -153,7 +156,13 @@ SÀN QUẨY / DANCE ENGINE
   chéo phải, từ trên cao và siêu rộng. Mặt sàn và sân khấu dùng phép chiếu phối cảnh.
 - Chọn góc ở mục CAMERA / QUANH SÀN hoặc bấm Đổi góc nhìn để chuyển góc tiếp theo.
   Camera chuyển mượt khoảng 1,25 giây, đồng thời bỏ zoom nhân vật.
-- Camera mặc định lướt phía trước, sang trái/phải tối đa 60°, một vòng 3 phút 20 giây (nhanh hơn 20%).
+- Trong CAMERA / QUANH SÀN, kéo Tốc độ lia từ 0,5× đến 5×. Camera lia tối đa 60° về mỗi bên.
+  Ở 1×, một vòng mất 3 phút 20 giây. Ở 2×, một vòng mất 1 phút 40 giây. Ở 5×, một vòng mất 40 giây.
+  Khi đổi tốc độ, camera giữ hướng và vị trí hiện tại. Nếu đang giữ góc cố định, bấm Tiếp tục camera lướt để áp dụng.
+- Tự zoom người mới vào sàn được bật sẵn. Khi camera rảnh, camera bắt đầu zoom ngay lúc nhân vật rơi. Sau 3 giây, camera trở về góc cũ.
+  Bấm Thử hey cục bộ để thử. Chỉ vào xem LIVE, thả tim hoặc chat hey khi đã trên sàn sẽ không kích hoạt lại hiệu ứng.
+  Khi nhiều người vào cùng lúc, camera chờ tối đa 4 lượt và bỏ các lượt chờ quá 13 giây. Quà và zoom thủ công được ưu tiên.
+  Thêm cả sàn thử 36 người sẽ không kích hoạt zoom chào. Tốc độ lia và công tắc zoom được lưu khi đóng máy chủ.
   Camera đi xuyên qua góc giữa để sang bên còn lại; chỉ đổi chiều ở hai biên trái/phải.
   Chuyển động giảm tốc tại hai đầu, giữ nguyên độ cao và khoảng cách.
   Mục Chuyển động cho phép giữ nguyên góc hiện tại hoặc bật lại lướt chậm.
@@ -193,9 +202,10 @@ SÀN QUẨY / DANCE ENGINE
   preview-wings-motion.webm minh họa chuyển động và ánh sao của sáu bậc cánh.
 - Sao để lại vệt theo chuyển động đầu cánh, trôi và mờ dần trong khoảng 0,5–0,75 giây.
   Số hạt có giới hạn để không tăng mãi khi sàn đông.
-- Mỗi nhân vật cầm 2 gậy LED bám theo cổ tay, nhấp nháy luân phiên theo BPM.
+- Khoảng 25% người xem được chọn ngẫu nhiên để cầm hai lightstick. Đổi nhân vật vẫn giữ nguyên đạo cụ.
+  Nhóm này luân phiên quạt đèn chữ V, vẫy đổi bên, xoay vòng và quét ngang. Người tay không giữ các điệu riêng.
   Gậy LED theo màu bar; cánh cao cấp giữ màu riêng của từng bậc.
-- Người mới vào sàn rơi từ trên xuống, chạm sàn nảy nhẹ và bung vòng sáng.
+- Nhân vật xoay tròn một vòng trong 0,96 giây khi rơi, giữ bảng tên thẳng rồi nảy nhẹ và bung vòng sáng lúc chạm sàn. Tắt zoom vẫn giữ hiệu ứng xoay.
   Hiệu ứng dùng thời gian từ máy chủ để đồng bộ OBS/bảng điều khiển.
   Chat tiếp hoặc tặng quà khi đã ở trên sàn không làm rơi lại.
 - preview-entry.webm minh họa hiệu ứng người mới vào sàn.
@@ -211,15 +221,12 @@ SÀN QUẨY / DANCE ENGINE
 - preview-sword-tiers.png so sánh ba mẫu kiếm 10 / 20 / 50 xu.
 - preview-three-swords.webm quay ba loại kiếm bay một vòng với đuôi sao dài và bóng ảnh.
 - preview-led-room.webm quay bục rộng, bốn tường LED và cầu disco phát sáng với 82 người thử.
-- preview-new-characters.webm minh họa Furina, Klee, Iron Man và Hulk chuyển động.
-- preview-genshin-dances.webm minh họa năm nhân vật Genshin mới và điệu nhảy mới của Furina.
 - assets/characters/ chứa ảnh chibi, prompts.txt và genshin-prompts.txt; Iron Man được vẽ bằng Canvas trong app.js.
   character-catalog.js phải đi cùng ứng dụng.
-- assets/stage-dancers.png chứa bốn tư thế nhảy cho hai vũ công, phải giữ khi sao chép ứng dụng.
-- assets/stage-dancers-roll.png chứa 8 tư thế cuộn hai tay cho mỗi vũ công (bảng 4 × 4).
-  Hai cô gái cuộn tay trước người, lắc hông và hẩy hông theo BPM, lệch nhau nửa vòng.
-  Bàn chân giữ trên bục; hiệu ứng uốn nhẹ tại eo không làm xoay cả người.
-  preview-stage-arm-roll.webm quay động tác mới. Prompt tạo ảnh nằm trong assets/stage-dancers-roll.prompt.txt.
+- floor-art.js vẽ các khuôn mặt meme bằng Canvas và tái sử dụng chúng khi có nhiều người cùng mẫu.
+- assets/stage-faces.png và assets/stage-ivory.png chứa gương mặt và váy lụa trắng sữa của hai vũ công. Giữ cả hai tệp khi sao chép ứng dụng.
+- stage-duo.js điều khiển hai vũ công hai bên DJ theo chu kỳ 32 phách. Hai vũ công đung đưa hông theo bốn phách, lướt tay ngang eo rồi đưa lên bên tóc. Khi tăng năng lượng của sàn, hai người vẫn giữ bước chân nhẹ.
+- Đặt CHECK_FLOOR=1 rồi chạy node verify-preview.cjs để kiểm tra các mẫu và nút chọn mà không lưu ảnh hoặc video.
 
 KIỂM TRA KỸ THUẬT
 node --test engine.test.js connection.test.js
@@ -250,7 +257,7 @@ KHẮC PHỤC
 
 GIẢM ĐỘ TRỄ / V16.2
 - Chat hợp lệ, quà, follow, share và subscribe đẩy tới sân ngay, bỏ hàng đợi 70 ms. Like và chẩn đoán vẫn gộp để tránh quá tải.
-- Người mới rơi xuống trong 420 ms thay vì 850 ms; giữ hiệu ứng tiếp đất.
+- Khi phải chờ camera, nhân vật vẫn vào sàn ngay và chỉ được zoom khi tới lượt.
 - Preview trong bảng điều khiển giới hạn 15 FPS và dừng khi tab bị ẩn. Nguồn sân khấu vẫn 30 FPS, vẽ 1080 × 1920.
 - Chẩn đoán hiển thị tuổi sự kiện theo createTime của nguồn và thời gian xử lý trong code. Đồng hồ nguồn khác giờ hoặc thiếu createTime sẽ không có số đo. Đây không phải độ trễ video TikTok.
 - Khi đang LIVE: tải lại nguồn Link để nạp app.js mới. Phần máy chủ 16.2 nạp khi đóng cửa sổ máy chủ cũ rồi chạy start.bat lại; nên thực hiện sau buổi LIVE.
@@ -274,8 +281,8 @@ NHÂN VẬT VÀ ĐỘNG TÁC TAY KHÔNG / V16.5
 - Đã tham khảo video https://www.tiktok.com/@tiin.vn/video/7667766647301754132: các đoạn cận cảnh áo xanh, áo hồng và meme đen trắng.
 - Thêm Nấm Xanh (groove ngang), Nấm Hồng (bước chéo), Nấm Meme (bật mở tay), vẽ bằng Canvas với bộ mặt meme có sẵn. Chat "nam xanh", "nam hong", "nam meme" để chọn.
 - Nhân vật tự do có thêm groove ngang, bước chéo, shuffle gót chân, bật mở tay, twist và đá chân. Chuyển điệu trong 0,65 nhịp, mỗi người lệch pha.
-- Mục "NHỊP SÀN" có "Đạo cụ khi nhảy": mặc định đa số tay không, hoặc chọn tất cả tay không / tất cả cầm LED. Người cưỡi kiếm giữ tay thăng bằng.
-- Các điệu riêng của Furina, Neuvillette, Zhongli và Venti được giữ. Klee dùng các động tác vui chơi, nhún nhảy.
+- Trong "NHỊP SÀN", chọn "Đạo cụ khi nhảy" để chia ngẫu nhiên hoặc cho tất cả nhảy tay không. Người cưỡi kiếm giữ tay thăng bằng.
+- Các điệu riêng của Furina và Venti được giữ.
 - Nút thêm nhân vật mới tự chọn đúng người đó trong mô phỏng tặng xu và phi kiếm.
 - Sau buổi LIVE: đóng máy chủ cũ, chạy start.bat, tải lại bảng điều khiển và nguồn sân khấu.
 - Kiểm tra: node --test engine.test.js connection.test.js dance-motion.test.js
@@ -304,8 +311,7 @@ BỤC TRUNG TÂM CHO 5 NHÂN VẬT 3D
 MEME VÀ ĐIỆU QUẨY MỚI / V16.6
 - Thêm 4 mẫu (tổng 21): Gấu Đại Ca đeo kính, áo khoác dây chuyền; Gấu Cười Điên đội mũ, đeo nơ; Gấu Mít Ướt mặc đồ thể thao, đeo tai nghe; Nấm Bão đeo băng đô, áo số 99.
 - Chat "gau dai ca", "gau cuoi dien", "gau mit uot", "nam bao" để chọn. Có nút thêm từng mẫu trong bảng điều khiển; mẫu được chọn tiếp tục dùng chung cho tặng xu và phi kiếm.
-- Neuvillette luân phiên đấm chéo lực, xoay tay rộng và shuffle bật gối. Zhongli luân phiên bật nhảy nện tay, đấm chéo lực và xoay tay dậm chân. Chuyển động tác mỗi 4 nhịp với đoạn nối mềm, có lắc hông và nhún bật mạnh hơn.
-- Đám đông có thêm 4 điệu mới; mỗi người lệch pha riêng. Các mẫu meme mới mặc định nhảy tay không.
+- Đám đông có thêm 4 điệu mới; mỗi người lệch pha riêng.
 - Đóng cửa sổ máy chủ cũ, chạy lại start.bat để nạp danh sách 21 nhân vật, sau đó tải lại bảng điều khiển và nguồn Link. Nếu đang phát LIVE, thực hiện khởi động lại sau buổi phát.
 - Kiểm tra: node --test engine.test.js connection.test.js dance-motion.test.js. Có thể đặt RECORD_RAVE_DANCES=1 và PREVIEW_OUTPUT_DIR vào thư mục tạm trước khi chạy node verify-preview.cjs để kiểm tra hình chuyển động mà không tạo preview trong thư mục dự án.
 

@@ -22,15 +22,30 @@ test('freestyle changes blend continuously across a phrase boundary',()=>{
  const u={variant:0,seed:0},before=geometry(motion.pose(u,3.999,settings)),after=geometry(motion.pose(u,4.001,settings));
  assert.ok(Math.max(...before.map((v,i)=>Math.abs(v-after[i])))<2);
 });
-test('Neuvillette and Zhongli use distinct energetic combos with smooth transitions',()=>{
- const modes=[];
- for(const key of ['neuvillette','zhongli']){
-  const u={variant:catalog.forCommand(key).id,seed:0},frames=Array.from({length:240},(_,i)=>motion.pose(u,i/40,settings));
-  const seen=[...new Set(frames.map(p=>p.mode))];assert.equal(seen.length,3);modes.push(seen);
-  assert.ok(Math.min(...frames.map(p=>p.bounce))<-24);assert.ok(Math.max(...frames.map(p=>p.hip))-Math.min(...frames.map(p=>p.hip))>40);
-  for(const time of [2,4,6]){const a=geometry(motion.pose(u,time-.0001,settings)),b=geometry(motion.pose(u,time+.0001,settings));assert.ok(Math.max(...a.map((v,i)=>Math.abs(v-b[i])))<.5);}
+test('lightsticks have four dedicated dances with continuous arm, wrist and foot movement',()=>{
+ const u={variant:28,seed:2};
+ const at=beats=>motion.pose(u,beats/2,settings);
+ const frames=Array.from({length:320},(_,i)=>at(i/20));
+ assert.deepEqual([...new Set(frames.map(p=>p.mode))],[35,36,37,38]);
+ for(const p of frames){
+  assert.ok([...geometry(p),...p.batons].every(Number.isFinite));
+  assert.ok(p.batons[0]<0&&p.batons[1]>0);
  }
- assert.notDeepEqual(modes[0],modes[1]);
+ for(const mode of [35,36,37,38]){
+  const poses=frames.filter(p=>p.mode===mode);
+  for(const key of ['leftArm','rightArm','legs','batons'])assert.ok(new Set(poses.map(p=>JSON.stringify(p[key]))).size>10);
+ }
+ for(const beat of [4,8,12,16]){
+  const edge=beat-.275-u.seed*.13;
+  const values=p=>[...geometry(p),...p.batons];
+  const a=values(at(edge-.0001)),b=values(at(edge+.0001));
+  assert.ok(a.every((v,i)=>Math.abs(v-b[i])<.1));
+ }
+ for(const c of catalog.characters){
+  const bare=motion.pose({...u,variant:c.id},.25,{...settings,handProps:'none'});
+  assert.ok(bare.mode<35&&!bare.batons);
+  assert.equal(motion.pose({...u,variant:c.id},.25,settings).batons.length,2);
+ }
 });
 test('four new meme outfits have separate full-body dances and persistent character IDs',()=>{
  const ids=[],modes=[];
@@ -43,12 +58,80 @@ test('four new meme outfits have separate full-body dances and persistent charac
  assert.deepEqual(ids,[17,18,19,20]);assert.equal(new Set(modes).size,4);
 });
 test('hand props are stable and optional, and sword riders balance without props',()=>{
- const people=Array.from({length:100},(_,i)=>({variant:i%5,seed:i*1.7})),count=people.filter(u=>motion.hasBatons(u)).length;
- assert.ok(count>0&&count<50);
- for(const u of people){assert.equal(motion.hasBatons(u,'none'),false);assert.equal(motion.hasBatons(u,'all'),true);assert.equal(motion.hasBatons({...u}),motion.hasBatons(u));assert.equal(motion.hasBatons({...u,riding:true},'all'),false);}
- for(const character of catalog.characters.filter(c=>c.dance))assert.equal(motion.hasBatons({variant:character.id,seed:0}),false);
+ const people=Array.from({length:1000},(_,seed)=>({variant:seed%5,seed:seed+.6}));
+ assert.equal(people.filter(u=>motion.hasBatons(u)).length,250);
+ for(const u of people){
+  assert.equal(motion.hasBatons(u,'none'),false);
+  assert.equal(motion.hasBatons(u,'all'),motion.hasBatons(u));
+  assert.equal(motion.hasBatons({...u,variant:31}),motion.hasBatons(u));
+  assert.equal(motion.hasBatons({...u,riding:true}),false);
+ }
 });
-test('Klee keeps playful movement and riders bypass dance jumps and signatures',()=>{
- for(let t=0;t<80;t+=.11){const p=motion.pose({variant:6,seed:2},t,settings);assert.equal(p.hip,0);assert.notEqual(p.mode,5);}
+test('riders bypass dance jumps and signatures',()=>{
  for(const character of catalog.characters){const p=motion.pose({variant:character.id,seed:0,riding:true},.2,settings);assert.equal(p.bounce,0);assert.equal(p.mode,0);}
+});
+
+test('six reaction stickers have unique names, aliases and four-part club dances',()=>{
+ const added=catalog.characters.filter(c=>c.sticker);
+ assert.equal(new Set(added.map(c=>c.sticker)).size,6);
+ assert.equal(catalog.forCommand('klee'),null);
+ assert.equal(catalog.forCommand('wanderer'),null);
+ const dances=new Set();
+ for(const c of added){
+  assert.ok(c.aliases.every(alias=>catalog.forCommand(alias)===c));
+  const u={variant:c.id,seed:0};
+  const modes=[0,1,2,3].map(i=>motion.pose(u,i*2+.5,settings).mode);
+  assert.equal(new Set(modes).size,4);
+  assert.ok(modes.every(mode=>mode>=29&&motion.styles[mode]));
+  dances.add(modes.join());
+  for(const t of [2,4,6,8]){
+   const a=geometry(motion.pose(u,t-.0001,settings)),b=geometry(motion.pose(u,t+.0001,settings));
+   assert.ok(a.every((n,i)=>Math.abs(n-b[i])<.5));
+  }
+ }
+ assert.equal(dances.size,6);
+});
+
+test('the stage duo stays grounded with continuous joints across all 32 beats',()=>{
+ const {pose}=require('./stage-duo');
+ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ for(const side of [-1,1]){
+  let highest=0,lowest=-Infinity;
+  for(let i=0;i<32*32;i++){
+   const p=pose(i/32,side,1.8);
+   assert.ok(p.legs.some(leg=>leg.foot[1]===-16));
+   assert.ok(p.legs.every(leg=>leg.foot[1]<=-16&&leg.knee[1]<leg.foot[1]));
+   for(const {start,elbow,wrist} of p.hands){
+    assert.ok(Math.abs(dist(start,elbow)-39)<1e-6);
+    assert.ok(Math.abs(dist(elbow,wrist)-35)<1e-6);
+    assert.ok(wrist[1]>-305&&Math.abs(wrist[0])<150);
+    highest=Math.min(highest,wrist[1]);lowest=Math.max(lowest,wrist[1]);
+   }
+  }
+  // Arms travel from the waist to the hairline without overhead punches.
+  assert.ok(lowest-highest>80&&lowest-highest<120);
+  const a=pose(31.99999,side),b=pose(0,side);
+  assert.ok(dist(a.head,b.head)<.01&&a.hands.every((h,i)=>dist(h.wrist,b.hands[i].wrist)<.01));
+ }
+});
+
+test('the stage duo keeps its slow sway and light footwork even at full energy',()=>{
+ const {pose}=require('./stage-duo');
+ const perBeat=48;
+ for(const side of [-1,1])for(const energy of [.5,1,2]){
+  let prev=pose(0,side,energy),left=Infinity,right=-Infinity;
+  for(let i=1;i<=32*perBeat;i++){
+   const p=pose(i/perBeat,side,energy);
+   const speed=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])*perBeat;
+   assert.ok(speed(p.head,prev.head)<14);
+   assert.ok(Math.abs(p.y+154)<3.2);
+   for(const [j,hand] of p.hands.entries()){
+    assert.ok(speed(hand.wrist,prev.hands[j].wrist)<45);
+    assert.ok(p.legs[j].foot[1]>=-20);
+   }
+   left=Math.min(left,p.x);right=Math.max(right,p.x);
+   prev=p;
+  }
+  assert.ok(right-left>14&&right-left<28);
+ }
 });

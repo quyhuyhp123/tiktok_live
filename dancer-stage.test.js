@@ -15,12 +15,16 @@ test('five verified default gifts select their slots by ID and retain explicit c
 
 test('five model slots keep the front pair fixed and rotate only the back three each song',()=>{
  const config=catalog.defaults(1000);
- for(let round=0;round<4;round++){
-  const poses=catalog.formation(config,1000+(round*catalog.duration+1)*1000);
+ let start=config.startedAt;
+ for(let round=0;round<8;round++){
+  const poses=catalog.formation(config,start+1000);
+  start+=catalog.playlist[round%catalog.playlist.length].duration*1000;
   assert.equal(poses.find(p=>p.slot===1).id,'neuvillette');assert.equal(poses.find(p=>p.slot===2).id,'zhongli');assert.equal(new Set(poses.map(p=>p.slot)).size,5);
   assert.equal(poses.find(p=>p.id==='flins').slot,3+round%3);
  }
- for(let time=26000;time<29000;time+=7)for(const p of catalog.formation(config,time)){assert.ok([p.x,p.y,p.z].every(Number.isFinite));assert.ok(Math.abs(p.x)<=520&&p.z>=560&&p.z<=1140);}
+ const boundary=config.startedAt+catalog.playlist[0].duration*1000;
+ assert.ok(catalog.formation(config,boundary-200).some(p=>p.moving));
+ for(let time=boundary-1000;time<boundary+1000;time+=7)for(const p of catalog.formation(config,time)){assert.ok([p.x,p.y,p.z].every(Number.isFinite));assert.ok(Math.abs(p.x)<=520&&p.z>=560&&p.z<=1140);}
  config.autoSwap=false;assert.deepEqual(catalog.formation(config,1000).map(p=>p.slot),catalog.formation(config,90000).map(p=>p.slot));
 });
 test('gift mappings require the right gift identity and a unit cost of five coins',()=>{
@@ -56,4 +60,47 @@ test('playback pause and seek hold a shared clock for source and control views',
  assert.equal(c.control('dancerPlayback',{playing:true}),true);assert.ok(Math.abs(catalog.clock(c.dancers,Date.now()).phase-8)<.1);
  assert.equal(c.control('dancerPlayback',{playing:true,seek:NaN}),false);assert.equal(c.control('dancerPlayback',{playing:true,seek:30}),false);
  c.control('dancerPlayback',{playing:true,restart:true});assert.ok(catalog.clock(c.dancers,Date.now()).phase<.1);
+});
+
+test('all five dancers rotate tracks even when the back row stays put',()=>{
+ const config=catalog.defaults(1000,{autoSwap:false});
+ const ids=['club','langLa','challenge','langLa'];
+ let start=config.startedAt;
+ for(let i=0;i<12;i++){
+  const time=Math.ceil(start),track=catalog.clock(config,time);
+  assert.equal(track.round,i);
+  assert.equal(track.routine.id,ids[i%4]);
+  assert.equal(track.next.id,ids[(i+1)%4]);
+  assert.notEqual(track.routine.audio,track.next.audio);
+  assert.ok(track.phase>=0&&track.phase<.001);
+  assert.ok(catalog.formation(config,time).every((actor,index)=>actor.slot===index+1&&actor.round===i));
+  start+=track.routine.duration*1000;
+  assert.equal(catalog.clock(config,Math.ceil(start)-1).round,i);
+ }
+});
+
+test('seeking to zero stays on the same song at fractional playlist boundaries',()=>{
+ const c=new ClubState(),time=Date.now();
+ for(let round=0;round<12;round++){
+  c.dancers.startedAt=time-(round*28+5)*1000;
+  c.dancers.pausedAt=time;
+  assert.equal(c.control('dancerPlayback',{playing:false,seek:0}),true);
+  const track=catalog.clock(c.dancers,time);
+  assert.equal(track.round,round);
+  assert.ok(track.phase<.001);
+ }
+});
+
+test('seeking within Làng Lá retains its position in the playlist until restart',()=>{
+ const c=new ClubState();
+ c.dancers.startedAt=Date.now()-(catalog.cycleSeconds+catalog.routines.club.duration+3)*1000;
+ const clock=()=>catalog.clock(c.dancers,Date.now());
+ assert.equal(c.control('dancerPlayback',{playing:false,seek:28}),true);
+ assert.equal(clock().round,5);
+ assert.ok(Math.abs(clock().phase-28)<.001);
+ assert.equal(clock().next.id,'challenge');
+ assert.equal(c.control('dancerPlayback',{playing:true}),true);
+ assert.equal(clock().round,5);
+ c.control('dancerPlayback',{playing:true,restart:true});
+ assert.equal(clock().round,0);
 });

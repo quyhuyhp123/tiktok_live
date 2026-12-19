@@ -1,4 +1,4 @@
-ĐỘI HÌNH 5 DANCER 3D — BẢN 17.2
+ĐỘI HÌNH 5 DANCER 3D — BẢN 18.16
 
 CHẠY
 1. Đóng cửa sổ máy chủ cũ, mở D:\tiktok_live rồi chạy .\start.bat.
@@ -10,9 +10,15 @@ CHẠY
 - Dancer 1: Neuvillette, hàng trước bên trái.
 - Dancer 2: Zhongli, hàng trước bên phải.
 - Dancer 3–5 ban đầu: Flins, Wriothesley, Childe ở hàng sau.
-- Sau mỗi lượt khoảng 26,7 giây, ba người hàng sau đổi vị trí vòng tròn trong 0,48 giây. Hai người hàng trước giữ vị trí.
+- Sau mỗi lượt nhảy, ba người hàng sau đổi vị trí vòng tròn trong 0,48 giây. Hai người hàng trước giữ vị trí.
 - Số Dancer là số vị trí. Khi hàng sau đổi chỗ, nhãn Dancer và tên người đang đứng tại vị trí được cập nhật.
 - Có thể đổi model ở năm ô, rồi bấm Lưu đội hình & 5 món quà. Mỗi model chỉ dùng một lần.
+
+VŨ ĐẠO LUÂN PHIÊN
+- Cả 5 dancer cùng nhảy Club → Làng Lá → Dance Challenge → Làng Lá rồi lặp lại. Một vòng dài khoảng 1 phút 52 giây.
+- Club và Dance Challenge dùng cùng đoạn nhạc 26,7 giây với hai bài nhảy khác nhau. Làng Lá dài 29,54 giây với 64 phách ở 130 BPM.
+- Bảng điều khiển hiện tên điệu đang nhảy và điệu tiếp theo. Tua nhạc chỉ thay đổi thời điểm trong bài đang phát. Bấm Phát nhạc & bắt đầu từ đầu để quay lại Club.
+- Tắt tự đổi vị trí chỉ giữ nguyên đội hình. Cả nhóm vẫn luân phiên các điệu nhảy.
 
 QUÀ 5 XU
 - Đã gán sẵn 5 quà giá 5 xu theo danh mục Việt Nam, kiểm tra ngày 09/11/2026:
@@ -31,14 +37,16 @@ QUÀ 5 XU
 - Quà đã gán sẽ zoom đúng dancer đang ở vị trí đó trong 5 giây; nếu đang có màn khoe cánh hoặc Rose trước đó, đợi màn đó xong rồi zoom.
 - Khi zoom, camera chuyển mượt ra phía trước dancer, mở đầu bằng cảnh toàn thân để thấy đèn dưới chân bật sáng, rồi từ từ đẩy vào cận cảnh từ ngang eo trở lên để thấy rõ mặt đang cười. Hết thời gian thì trở lại góc toàn cảnh đang lướt.
 - Trong 5 giây đó: đèn sân khấu đặt trên sàn trước chân dancer chiếu cột sáng lên người, mặt được hắt sáng, dancer mỉm cười và nghiêng đầu theo nhịp.
+- Khi camera đến gần, má dancer ửng hồng, tim và ánh sao bay quanh khuôn mặt. Bảng xếp hạng và hai bảng quà mờ đi rồi hiện lại khi camera lùi ra.
+- Mỗi nhân vật giữ họa tiết riêng khi đổi chỗ. Neuvillette có pha lê xanh, Zhongli có sao vàng, Flins có trăng tím, Wriothesley có tim hồng và Childe có hoa cam.
 - Xu vẫn cộng cho người tặng; quà 5 xu đã gán không tạo phi kiếm ngoài ý muốn khi tặng nhiều cái.
 
 NHẠC VÀ CHUYỂN ĐỘNG
-- Âm thanh được tách từ video bạn cung cấp: FDown.vn_TikTok_Video_Downloader_402b.mp4.
+- Bản nhạc Làng Lá dùng đoạn từ giây 6,187 của https://nhacchuong123.com/nhac-dieu-nhay-lang-la-tiktok-trend. Chưa xác minh quyền phát nhạc trên LIVE.
 - Nhạc chỉ phát trong bảng điều khiển, không tự phát thêm lần nữa trong nguồn Link.
 - Nếu muốn không phát ra loa: dùng VB-CABLE, chuyển đầu ra của trình duyệt bảng điều khiển sang CABLE Input; LIVE Studio thu CABLE Output và tắt thu âm hệ thống.
 - Nút phát, tạm dừng và tua nhạc trong bảng điều khiển điều khiển mốc nhảy chung cho nguồn Link.
-- Chuyển động được ước lượng tại máy bằng MediaPipe từ 298/321 khung mẫu của video, rồi nội suy/làm mượt. Đây không phải file animation gốc; chiều sâu và những chỗ bị khuất chỉ được ước lượng.
+- Trình duyệt tính sẵn 14 tư thế mỗi phách rồi nội suy theo thời gian nhạc.
 - Bốn model dùng bộ xương có sẵn. Childe được gắn xương và trọng số tự động trong trình duyệt; áo/vạt dài có thể không giống mô phỏng vải của video gốc.
 - Ánh sáng dưới chân, vệt và bóng sáng theo tay được tạo khi vẽ sân khấu.
 
@@ -48,12 +56,12 @@ TỆP VÀ HIỆU NĂNG
 - Model được tải một lần khi mở trang; texture lớn được giảm về tối đa 1024 để tiết kiệm bộ nhớ. Hình sân khấu vẫn xuất 1080 × 1920.
 - dancer-catalog.js: vị trí, đội hình, chu kỳ đổi chỗ và cấu hình quà.
 - dancers-3d.js: tải model, điều khiển bộ xương, render và hiệu ứng.
-- assets/dance/reference-402b-motion.json và reference-402b.mp3: chuyển động/nhạc đã chuẩn bị.
-- scripts/prepare-dance.py chỉ dành để dựng lại dữ liệu nguồn; không chạy khi mở start.bat.
+- Thư mục choreography chứa ba bài nhảy trong club.js, challenge.js và lang-la.js. Thứ tự phát nằm trong dancer-catalog.js.
+- Thư mục assets/dance chứa hai bản nhạc reference-402b.mp3 và lang-la.mp3.
 
 KIỂM TRA
 node --test engine.test.js connection.test.js dance-motion.test.js dancer-stage.test.js
-Để kiểm tra 3D: đặt CHECK_3D_DANCERS=1, QA_USE_GPU=1 và PREVIEW_OUTPUT_DIR vào thư mục tạm, rồi chạy node verify-preview.cjs.
+Để kiểm tra 3D mà không lưu ảnh, đặt CHECK_3D_DANCERS=1 và QA_USE_GPU=1 rồi chạy node verify-preview.cjs.
 
 SỬA CHÂN VÀ TỐI ƯU / 17.2
 - Chân dùng IK hai khớp, gối gập về trước, bàn chân giữ hướng phẳng. Chuyển động nhấc chân được giới hạn để tránh xoắn gối hoặc xuyên mặt bục.
@@ -95,7 +103,7 @@ NHÂN VẬT CHIBI TRÊN SÀN / BẢN 17.5
 - 8 điệu mới cho mọi nhân vật: Floss lắc hông, Dab đổi bên, Đẩy nóc nhà, Tưới nước, Disco chỉ trời, Cưỡi ngựa, Sóng tay, Bật nhảy dang tay.
 - 7 nhân vật meme mới (chat tên để vào sàn): gau hong, gau vang, nam toc xanh, nam toc do, gau tim, hoat ke, cao boi.
   Mỗi nhân vật đổi luân phiên 3 điệu riêng, 4 phách một lần.
-- Mặt meme mới được tạo từ assets/meme-heads.png bằng cách đổi màu tai gấu trúc / tóc nấm (headTint trong character-catalog.js), riêng Mặt Hoạt Kê được vẽ bằng code. Muốn thêm mặt meme khác hoàn toàn cần ảnh PNG mới.
+- Mặt meme mới được tạo từ assets/meme-heads.png bằng cách đổi màu tai gấu trúc / tóc nấm (headTint trong character-catalog.js), riêng Mặt Hoạt Kê được vẽ bằng code. Sáu meme mới ở bản 18.12 dùng floor-art.js.
 
 CÁNH ĐẬP / BẢN 17.6
 - Cánh đập một lần mỗi 2 phách: đập xuống nhanh, mạnh rồi nâng lên chậm; biên độ lớn hơn trước.

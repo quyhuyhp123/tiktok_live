@@ -15,10 +15,6 @@ const fantasyWings=new Image();
 fantasyWings.src="/assets/fantasy-wings.png";
 const extraWings=new Image();
 extraWings.src="/assets/fantasy-wings-extra.png";
-const stageDancers=new Image();
-stageDancers.src="/assets/stage-dancers.png";
-const stageDancersRoll=new Image();
-stageDancersRoll.src="/assets/stage-dancers-roll.png";
 const swordArt=new Map(SwordCatalog.tiers.map(sword=>{const image=new Image();image.src="/assets/swords/"+sword.image;return [sword.tier,image];}));
 const characterArt=new Map(CharacterCatalog.characters.filter(c=>c.asset).map(character=>{const atlas=new Image();atlas.src="/assets/characters/"+character.asset;return [character.id,atlas];}));
 memeHeads.onerror=()=>console.warn("Không tải được bộ mặt meme; dùng nhân vật dự phòng.");
@@ -50,7 +46,7 @@ const stageDancerPoint=side=>[side*470,283,-440];
 function frameStageCamera(base){
  const points=[-1,1].map(side=>ClubCamera.project(stageDancerPoint(side),base));
  const left=Math.min(...points.map(p=>p.x-190*p.scale)),right=Math.max(...points.map(p=>p.x+190*p.scale));
- const top=Math.min(...points.map(p=>p.y-340*p.scale)),bottom=Math.max(...points.map(p=>p.y+16*p.scale));
+ const top=Math.min(...points.map(p=>p.y-385*p.scale)),bottom=Math.max(...points.map(p=>p.y+16*p.scale));
  const desired=left<22&&right>698?360-(left+right)/2:left<22?22-left:right>698?698-right:0;
  const shiftX=Math.max(-80,Math.min(80,desired));
  const factor=Math.min(1,right>360?(338-shiftX)/(right-360):1,left<360?(338+shiftX)/(360-left):1,top<500?464/(500-top):1,bottom>500?748/(bottom-500):1);
@@ -120,9 +116,11 @@ function roseCamera(base,snapshot,time,positions){
  const focus=snapshot.focus;if(focus?.mode!=="floor"||focus.until<=time)return base;
  const rank=snapshot.top.findIndex(u=>u.id===focus.id),point=rank>=0?swordPosition(snapshot.top[rank],PODIUMS[rank],time):positions.find(p=>p.u.id===focus.id);
  if(!point)return base;
- // Push right in: frame the sender from about chest height, close enough to fill the screen.
- const p=Math.max(0,Math.min(1,(time-focus.startedAt)/550,(focus.until-time)/600)),ease=p*p*(3-2*p),chest=point.y+75,close=360;
- return {...base,shiftX:(base.shiftX||0)*(1-ease),zoom:(base.zoom||1)+(1-(base.zoom||1))*ease,targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:(base.targetY??55)+(chest-(base.targetY??55))*ease,height:base.height+(chest+120-base.height)*ease,distance:base.distance+(close-base.distance)*ease};
+ // Give a new arrival enough room for their full outfit and name tag.
+ const welcome=focus.reason==="welcome",close=welcome?510:360;
+ const ease=smooth(Math.min((time-focus.startedAt)/(welcome?700:550),(focus.until-time)/(welcome?750:600)));
+ const chest=point.y+75;
+ return {...base,shiftX:(base.shiftX||0)*(1-ease),zoom:(base.zoom||1)+(1-(base.zoom||1))*ease,targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:(base.targetY??55)+(chest-(base.targetY??55))*ease,height:base.height+(chest+(welcome?185:120)-base.height)*ease,distance:base.distance+(close-base.distance)*ease};
 }
 let swordCameraTarget=null;
 function swordCamera(base,snapshot,time,positions){
@@ -166,7 +164,7 @@ function dancerCamera(base,snapshot,time){
  // Open on the full body so the floor uplight is seen switching on, then push in to the smiling face.
  const ease=smooth(Math.min((time-focus.startedAt)/850,(focus.until-time)/850)),push=smooth((time-focus.startedAt-1300)/2000),targetY=point.y+DancerCatalog.height*(.56+.22*push),closeDistance=430-220*push;
  const frontTurn=Math.atan2(Math.sin(-base.yaw),Math.cos(-base.yaw));
- return {...base,yaw:base.yaw+frontTurn*ease,zoom:(base.zoom||1)+(1-(base.zoom||1))*ease,shiftX:(base.shiftX||0)*(1-ease),targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:(base.targetY??55)+(targetY-(base.targetY??55))*ease,height:base.height+(targetY+8+40*(1-push)-base.height)*ease,distance:base.distance+(closeDistance-base.distance)*ease};
+ return {...base,dancerFocus:ease,yaw:base.yaw+frontTurn*ease,zoom:(base.zoom||1)+(1-(base.zoom||1))*ease,shiftX:(base.shiftX||0)*(1-ease),targetX:(base.targetX||0)+(point.x-(base.targetX||0))*ease,targetZ:(base.targetZ??450)+(point.z-(base.targetZ??450))*ease,targetY:(base.targetY??55)+(targetY-(base.targetY??55))*ease,height:base.height+(targetY+8+40*(1-push)-base.height)*ease,distance:base.distance+(closeDistance-base.distance)*ease};
 }
 function clearBroadcast(){return state.settings.broadcastMode!=="full";}
 function christmasOn(){return !!globalThis.ChristmasDecor&&state.settings.christmas!==false;}
@@ -268,15 +266,66 @@ function drawWingTrails(c,t){
  }
  c.restore();
 }
-function entryPose(user,time){
- const age=user.joinedAt?Math.max(0,time-user.joinedAt):Infinity;
- if(age<420){const p=age/420;return {age,falling:true,y:-1250*(1-p*p),sx:1,sy:1,impact:0};}
- const landed=age-420;
+const ENTRY_FALL_MS=960;
+function entryPose(user,time,groundY,scale,focus){
+ const age=Number.isFinite(user.joinedAt)?Math.max(0,time-user.joinedAt):Infinity;
+ if(age<ENTRY_FALL_MS){
+  const p=age/ENTRY_FALL_MS;
+  // The landing point can start off screen. Keep the welcome airborne
+  // in the centre until the moving camera has aligned with that point.
+  const tracked=focus?.reason==="welcome"&&focus.id===user.id&&focus.startedAt===user.joinedAt;
+  const align=tracked?smooth((p-.7)/.3):1;
+  const size=tracked ? .72+(scale-.72)*smooth(p) : scale;
+  const pivot=85*size,landing=groundY-pivot;
+  const target=500+(landing-500)*align;
+  const center=-28+(target+28)*p*(1.06-.06*p);
+  const spin=smooth((p-.1)/.82);
+  return {age,falling:true,y:center-landing,size,align,pivot,spin,progress:p,sx:1,sy:1,impact:0};
+ }
+ const landed=age-ENTRY_FALL_MS;
  if(landed<400){
   const squash=Math.max(0,1-landed/90),bounce=landed<90?0:-Math.sin(Math.min(1,(landed-90)/230)*Math.PI)*28;
   return {age,falling:false,y:bounce,sx:1+squash*.28,sy:1-squash*.25,impact:1-landed/400};
  }
  return {age,falling:false,y:0,sx:1,sy:1,impact:0};
+}
+function entryBounds(x,y,s,entry){
+ // Include the wings and batons even when the figure is upside down.
+ const top=entry.falling?310:235,height=entry.falling?450:300;
+ return {x:x-220*s-14,y:y+entry.y-top*s-14,width:440*s+28,height:height*s+28};
+}
+function drawArrival(c,u,t,x,y,s,entry,sway=0){
+ c.save();
+ if(entry.falling){
+  s=entry.size;
+  c.translate(360+(x-360)*entry.align,y+entry.y);
+  const turn=entry.spin*Math.PI*2;
+  c.translate(0,-entry.pivot);
+  c.save();c.rotate(turn);
+  c.save();c.globalCompositeOperation="screen";
+  c.globalAlpha*=Math.sin(entry.spin*Math.PI)*.85;
+  for(let i=0;i<2;i++){
+   const angle=i*Math.PI-.4,r=112*s,color=palette[i];
+   c.beginPath();c.arc(0,0,r,angle-1.5,angle);
+   c.strokeStyle=color;c.lineWidth=2.3*s;c.lineCap="round";c.stroke();
+   wingStar(c,Math.cos(angle)*r,Math.sin(angle)*r,6*s,color,1);
+  }
+  c.restore();
+  // Suppress the rotating name tag and re-draw it upright above the spin.
+  dancer(c,sway,entry.pivot,s,u,t,true,true);
+  c.restore();
+  const labelHeight=viewerLabelHeight(u);
+  c.globalAlpha*=smooth((entry.progress-.45)/.33);
+  nameTag(c,sway,entry.pivot-(labelHeight+(214-labelHeight)*Math.sin(entry.spin*Math.PI))*s,s,u);
+ }else{
+  c.translate(x,y+entry.y);c.scale(entry.sx,entry.sy);
+  dancer(c,sway,0,s,u,t);
+ }
+ c.restore();
+}
+function viewerLabelHeight(u){
+ const outfit=CharacterCatalog.definition(u.variant);
+ return outfit?.sticker?198:outfit?.custom?181:150;
 }
 function line(c,points,color,width=1,glow=0){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.strokeStyle=color;c.lineWidth=width;c.shadowColor=color;c.shadowBlur=glow;c.stroke();c.shadowBlur=0;}
 function poly(c,points,fill,stroke){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.stroke();}}
@@ -326,7 +375,7 @@ function buildBackground(){
  const vignette=c.createRadialGradient(360,680,230,360,670,800);vignette.addColorStop(0,"transparent");vignette.addColorStop(1,"#000b");rect(c,0,0,720,1280,vignette);
 }
 // Original meme stickers: plush proportions, round faces and expressive bowl cuts.
-function dancePose(u,t){return CharacterCatalog.motion.pose(u,t,{bpm:state.settings.bpm,energy:state.settings.energy,boosted:u.danceUntil>now()});}
+function dancePose(u,t){return CharacterCatalog.motion.pose(u,t,{handProps:state.settings.handProps,bpm:state.settings.bpm,energy:state.settings.energy,boosted:u.danceUntil>now()});}
 function customCharacter(u){
  const character=CharacterCatalog.definition(u.variant),atlas=characterArt.get(u.variant);
  return character?.canvas?{character,atlas:null}:character?.asset&&atlas?.complete&&atlas.naturalWidth?{character,atlas}:null;
@@ -402,6 +451,13 @@ function drawClubMeme(c,character,u,hip,phase){
  if(character.key==="nam-meme"){
   poly(c,[[-10,-62],[10,-62],[6,-33],[-6,-33]],"#fffdf8");poly(c,[[-13,-60],[0,-55],[-11,-50]],"#34303f");poly(c,[[13,-60],[0,-55],[11,-50]],"#34303f");
   for(const y of [-43,-32,-22])ellipse(c,0,y,1.8,1.8,"#e9e3fa");
+ }else if(character.sticker){
+  for(const side of [-1,1]){
+   line(c,[[side*29,-50],[side*24,-22],[side*13,-18]],character.trim,4);
+   line(c,[[side*24,-47],[side*20,-27]],"#ffffffa8",1.8);
+  }
+  line(c,[[-21,-18],[21,-18]],"#232138",5);
+  poly(c,[[-2,-41],[8,-41],[2,-33],[8,-33],[-6,-20],[-2,-30],[-8,-30]],"#fff4b5");
  }else if(character.outfit==="jacket"){
   poly(c,[[-9,-62],[9,-62],[12,-16],[-12,-16]],"#fff4d7");
   poly(c,[[-27,-61],[-9,-62],[-3,-48],[-14,-43],[-10,-17],[-28,-19]],"#3d3c4a",character.trim);
@@ -425,6 +481,7 @@ function drawClubMeme(c,character,u,hip,phase){
   line(c,[[-w*.25,-59],[0,-51],[w*.25,-59]],character.trim,2.5);line(c,[[-8,-52],[-8,-38]],character.trim,1.5);line(c,[[8,-52],[8,-38]],character.trim,1.5);
   rect(c,-w*.25,-32,w*.5,13,character.trim+"55",5);line(c,[[-w*.2,-23],[w*.2,-23]],character.trim,1.5);ellipse(c,0,-43,3,3,"#fff5");
  }c.restore();
+ if(character.sticker){FloorArt.draw(c,character,phase);return;}
  c.save();c.rotate(Math.sin(phase+.7)*.055);
  if(character.headStyle==="sly")drawSlyFace(c,character,phase);
  else{const head=memeHead(character);if(head)drawSprite(c,head.image,head.x,head.y,head.w,head.h,-character.headWidth/2,-168,character.headWidth,132);}
@@ -453,14 +510,18 @@ function drawClubMeme(c,character,u,hip,phase){
  }c.restore();
 }
 function drawCustomCharacter(c,custom,u,hip,phase,mode){
- const {character,atlas}=custom;if(character.meme){drawClubMeme(c,character,u,hip,phase);return;}if(character.canvas){drawIronMan(c,u,hip,phase,mode);return;}
+ const {character,atlas}=custom;if(character.meme){
+  c.save();if(character.sticker&&!u.riding)c.translate(0,-9);
+  drawClubMeme(c,character,u,hip,phase);
+  c.restore();return;
+ }if(character.canvas){drawIronMan(c,u,hip,phase,mode);return;}
  const sw=atlas.naturalWidth/2,sh=atlas.naturalHeight,w=character.bodyWidth;
  c.save();c.translate(hip*.55,0);drawSprite(c,atlas,sw,0,sw,sh,-w/2,-64,w,54);c.restore();
  c.save();c.rotate(Math.sin(phase+.7)*(mode===3?.12:.045));drawSprite(c,atlas,0,0,sw,sh,-character.headWidth/2,-168,character.headWidth,132);c.restore();
  if(u.vip)wingStar(c,w*.36,-53,5,"#ffdb82",.9);
 }
 function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
- const {beats}=rhythm(t),{phase,step,mode,energy,hip,leftArm,rightArm,legs,bounce,sway,tilt,turn=0}=dancePose(u,t),hasBatons=CharacterCatalog.motion.hasBatons(u,state.settings.handProps||"mixed");
+ const {beats}=rhythm(t),{phase,step,mode,energy,hip,leftArm,rightArm,legs,bounce,sway,tilt,turn=0,batons}=dancePose(u,t),hasBatons=!!batons;
  const custom=customCharacter(u),outfit=custom?.character;
  c.save();c.translate(x,y);if(!airborne){
   ellipse(c,0,2,29*scale,8*scale,"#0008");
@@ -472,7 +533,7 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
  c.scale(scale,scale);c.translate(sway,bounce);c.rotate(tilt);
  c.scale(1-Math.abs(Math.sin(turn))*.24,1);
  c.scale(1+Math.max(0,-step)*.07*energy,1-Math.max(0,-step)*.09*energy);
- const color=["#fffdf8","#fffdf8","#ffe4eb","#e3f3ff","#ffe9a9"][u.variant%5];
+ const color=["#4a4fb7","#e55245","#e73d80","#167a84","#402f4e"][u.variant%5];
  const tier=WingCatalog.tierFor(u.coins||0),wing=WingCatalog.definition(tier),atlas=wing.atlas==="extra"?extraWings:fantasyWings;
  if((u.wings||u.vip||tier>0)&&atlas.complete&&atlas.naturalWidth>0){
   const cellW=atlas.naturalWidth/2,cellH=atlas.naturalHeight/2;
@@ -504,7 +565,7 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
  c.save();c.globalCompositeOperation="screen";glow(c,0,-100,64,(palette[(Math.floor(beats/2)+Math.floor(u.seed||0))%3]||"#59e8ff")+(Math.pow(1-(beats%1),2)>.5?"30":"1c"));c.restore();
  // Rounded tube limbs: sticker outline, ink edge, fill and a soft highlight for volume.
  function shine(points,width){line(c,points.map(([px,py])=>[px-width*.2,py-width*.22]),"#ffffff66",Math.max(1.4,width*.28));}
- function limb(points,width=10,fill=outfit?.limb||"#f9f5ef"){line(c,points,"#f9f5ef",width+5);line(c,points,"#282633",width+2);line(c,points,fill,width-2);shine(points,width);}
+ function limb(points,width=10,fill=outfit?.limb||color){line(c,points,"#f9f5ef",width+5);line(c,points,"#282633",width+2);line(c,points,fill,width-2);shine(points,width);}
  function arm(points){
   const width=(outfit?.armWidth||8)+1;limb(points,width);
   if(outfit){line(c,[points[1],points[2]],outfit.glove,width-2);ellipse(c,...points[2],width*.5,width*.5,outfit.skin);if(outfit.key==="ironman")ellipse(c,...points[2],2.5,2.5,"#c9ffff");}
@@ -517,11 +578,15 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
   c.beginPath();c.ellipse(sx,fy,width*.86,width*.48,0,0,Math.PI*2);c.fillStyle=outfit?.boot||"#4a4366";c.fill();
   line(c,[[sx-width*.72,fy+width*.34],[sx+width*.72,fy+width*.34]],"#fffdf8",1.8);ellipse(c,sx-side*width*.15,fy-width*.17,width*.26,width*.12,"#ffffff70");
  }
+ if(outfit?.sticker&&!u.riding){
+  for(const leg of legs){leg[0][1]-=9;leg[1][1]-=5;}
+  for(const arm of [leftArm,rightArm])for(const joint of arm)joint[1]-=9;
+ }
  if(outfit){leftArm[0][0]=-outfit.bodyWidth*.28;rightArm[0][0]=outfit.bodyWidth*.28;if(outfit.key==="hulk")for(let i=0;i<legs.length;i++)for(const point of legs[i])point[0]+=(i?1:-1)*7;}
  function rope(front){if(mode!==6||u.riding||front!==(Math.cos(phase)>=0))return;c.save();c.beginPath();c.moveTo(...leftArm[2]);const y=-55+Math.cos(phase)*135;c.bezierCurveTo(-102,y,102,y,...rightArm[2]);c.strokeStyle=palette[1];c.shadowColor=palette[1];c.shadowBlur=6;c.lineWidth=2.3;c.stroke();c.restore();}
  rope(false);for(const leg of legs){const width=(outfit?.legWidth||9)+1;limb(leg,width);if(outfit){line(c,[leg[1],leg[2]],outfit.boot,width-2);if(outfit.key==="hulk")line(c,[leg[0],leg[1]],"#79509e",width-1);if(outfit.key==="ironman")ellipse(c,...leg[1],4,3,outfit.trim);}shoe(leg,width);}
  // Overhead/face-level moves keep the arms behind the meme head so the face stays visible.
- const frontArms=mode>=7&&![22,23,24,28].includes(mode)&&!u.riding;
+ const frontArms=!hasBatons&&mode>=7&&![22,23,24,28,29,31,32].includes(mode)&&!u.riding;
  if(!frontArms){arm(leftArm);arm(rightArm);}
  if(custom)drawCustomCharacter(c,custom,u,hip,phase,mode);
  else{
@@ -529,9 +594,13 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
  function shape(draw,fill=paper){c.beginPath();draw();c.strokeStyle="#fff";c.lineWidth=7;c.stroke();c.fillStyle=fill;c.fill();c.strokeStyle=ink;c.lineWidth=2;c.stroke();}
  function curve(a,width=2,color=ink){c.beginPath();c.moveTo(a[0],a[1]);c.quadraticCurveTo(...a.slice(2));c.strokeStyle=color;c.lineWidth=width;c.stroke();}
  function heart(x,y,s=1){c.save();c.translate(x,y);c.scale(s,s);c.beginPath();c.moveTo(0,3);c.bezierCurveTo(-12,-5,-5,-12,0,-6);c.bezierCurveTo(5,-12,12,-5,0,3);c.fillStyle="#f29eb9";c.fill();c.restore();}
- // Pear-shaped onesie and small chest motif.
+ // Colour-block bomber jacket and a striped waistband for the five original avatars.
  shape(()=>{c.moveTo(-14,-48);c.quadraticCurveTo(0,-54,14,-48);c.quadraticCurveTo(23+hip,-32,17+hip,-18);c.quadraticCurveTo(hip,-12,-17+hip,-18);c.quadraticCurveTo(-23+hip,-32,-14,-48);},color);
- if(v===2)heart(hip*.5,-29,.6);else{curve([-6+hip*.4,-35,hip*.5,-30,6+hip*.4,-35],1.4,"#b6a9b2");ellipse(c,hip*.6,-25,1.5,1.5,"#d5c4cf");}
+ const stripe=["#91ecff","#ffd84b","#ffcfed","#6dffde","#ffcf58"][v];
+ line(c,[[0,-40],[hip*.7,-18]],"#fff7e7",2);
+ line(c,[[hip-13,-19],[hip,-17],[hip+13,-19]],stripe,3);
+ if(v===2)heart(hip*.5+9,-29,.56);
+ else poly(c,[[7,-34],[14,-33],[12,-27],[8,-26]],stripe);
  c.save();c.rotate(Math.sin(phase+.7)*(mode===3?.2:.09));
  if(memeHeads.complete&&memeHeads.naturalWidth>0){
   const frame=[0,1,2,3,0][v],w=memeHeads.naturalWidth/2,h=memeHeads.naturalHeight/2;
@@ -583,7 +652,7 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
  for(const [side,arm] of hasBatons?[[-1,leftArm],[1,rightArm]]:[]){
   const hand=arm[2],pulse=.25+.75*Math.pow((Math.cos(beats*Math.PI*2+(side<0?0:Math.PI))+1)/2,2);
   const color=palette[(Math.floor(beats/2)+(side<0?0:1))%2];
-  const batonTilt=mode===9?side*(1.1+Math.sin(phase)*.2):mode===8?side*1.05:side*(frontArms?.85+Math.sin(phase*.5)*.5:.2+step*.16);
+  const batonTilt=batons[side<0?0:1];
   c.save();c.translate(hand[0],hand[1]);c.rotate(batonTilt);
   rect(c,-3,-5,6,11,"#282636",2);line(c,[[-2,-2],[2,-2]],"#a8a6ba",1);
   c.globalAlpha*=pulse;
@@ -593,7 +662,7 @@ function dancer(c,x,y,scale,u,t,focus=false,airborne=false){
  }
  rope(true);
  c.restore();
- if(!focus)nameTag(c,x,y-(custom?181:150)*scale,scale,u);
+ if(!focus)nameTag(c,x,y-viewerLabelHeight(u)*scale,scale,u);
 }
 // Fireworks: each Thumbs Up fires a salvo of five shells, each a different style,
 // spread across the screen. A Rose blooms one pink burst out of the gifter.
@@ -934,34 +1003,17 @@ function djConsole(c,pose,t){
  const logo=ClubCamera.project([-125,335,-326],pose);c.save();c.textAlign="center";c.fillStyle=cyan;c.shadowColor=cyan;c.shadowBlur=8;c.font=`800 ${Math.max(10,21*logo.scale)}px Segoe UI`;c.fillText("NEON / DJ",logo.x,logo.y);c.restore();
  for(let i=0;i<14;i++){const x=-160+i*24,h=6+Math.sin(beats*2+i)*3+pulse*20;worldLine(c,pose,[[x,290,-326],[x,290+h,-326]],i%2?pink:cyan,2);}
 }
-function stageDanceMotion(t,side){
- const {beats}=rhythm(t),progress=beats*2+(side>0?4:0),phase=beats*Math.PI*2+(side>0?Math.PI:0),energy=Math.min(1.5,state.settings.energy||1);
- return {frame:Math.floor(progress)%8,blend:smooth(Math.max(0,(progress%1-.78)/.22)),hip:Math.sin(phase*.5)*9*energy,pop:Math.max(0,Math.sin(phase))**3,bob:Math.abs(Math.sin(phase))*2};
-}
-function stageRollFrame(c,atlas,index,w,h,motion){
- const sw=atlas.naturalWidth/4,sh=atlas.naturalHeight/4,sx=index%4*sw,sy=Math.floor(index/4)*sh;
- // Flex the waist while the head and boot baseline stay in place.
- for(let band=0;band<28;band++){
-  const v=band/28,middle=(band+.5)/28,weight=Math.exp(-(((middle-.56)/.16)**2)),stretch=1+motion.pop*.045*weight;
-  const sourceH=Math.min(sh-v*sh,sh/28+.3),offset=motion.hip*weight;
-  c.drawImage(atlas,sx,sy+v*sh,sw,sourceH,-w*stretch/2+offset,-h*.97+v*h,w*stretch,sourceH*h/sh+.15);
- }
-}
 function stagePerformer(c,pose,t,side){
- const p=ClubCamera.project(stageDancerPoint(side),pose),{beats}=rhythm(t),light=side<0?palette[0]:palette[1];
- c.save();c.globalCompositeOperation="screen";glow(c,p.x,p.y-60*p.scale,90*p.scale,light+"25");c.restore();
- if(stageDancersRoll.complete&&stageDancersRoll.naturalWidth){
-  const motion=stageDanceMotion(t,side),h=310*p.scale,w=h*stageDancersRoll.naturalWidth/stageDancersRoll.naturalHeight,start=side<0?0:8;
-  c.save();c.translate(p.x,p.y-motion.bob*p.scale);c.scale(p.scale,p.scale);
-  c.globalAlpha=1-motion.blend;stageRollFrame(c,stageDancersRoll,start+motion.frame,w/p.scale,h/p.scale,motion);
-  if(motion.blend){c.globalAlpha=motion.blend;stageRollFrame(c,stageDancersRoll,start+(motion.frame+1)%8,w/p.scale,h/p.scale,motion);}
-  c.restore();return;
- }
- if(!stageDancers.complete||!stageDancers.naturalWidth)return;
- const sw=stageDancers.naturalWidth/2,sh=stageDancers.naturalHeight/4,h=310*p.scale,w=h*sw/sh,progress=beats*1.4+(side>0?.4:0),frame=Math.floor(progress)%4,blend=Math.max(0,(progress%1-.65)/.35);
- c.save();c.translate(p.x,p.y-Math.abs(Math.sin(beats*Math.PI*2))*4*p.scale);c.rotate(Math.sin(beats*Math.PI+side)*.025);
- c.globalAlpha=1-blend;c.drawImage(stageDancers,side<0?0:sw,frame*sh,sw,sh,-w/2,-h*.985,w,h);
- if(blend>0){c.globalAlpha=blend;c.drawImage(stageDancers,side<0?0:sw,((frame+1)%4)*sh,sw,sh,-w/2,-h*.985,w,h);}c.restore();
+ const p=ClubCamera.project(stageDancerPoint(side),pose),{beats,pulse}=rhythm(t);
+ const light=side<0?'#ff367e':'#18d8f7';
+ c.save();c.translate(p.x,p.y);c.scale(p.scale,p.scale);
+ c.save();c.globalCompositeOperation='screen';
+ glow(c,0,-141,140,light+'35');
+ ellipse(c,0,0,86+pulse*13,10,light+'66');
+ c.restore();
+ c.scale(1.18,1.18);
+ StageDuo.draw(c,beats,side,state.settings.energy);
+ c.restore();
 }
 // ---- Name tags, TOP crests and the tycoon badge ----------------------------------
 // TikTok profile pictures come through the local server (/api/avatar) so the canvas
@@ -1094,12 +1146,11 @@ function drawPodium(c,pose,t,rank,winner){
  if(!winner)c.fillText("CHỜ TOP "+(rank+1),label.x,label.y+Math.max(13,16*label.scale));
  c.restore();
  if(!winner)return;
- const entry=entryPose(winner,now()),s=foot.scale*.95;
+ const s=foot.scale*.95,entry=entryPose(winner,t*1000,foot.y,s,state.focus);
  const spotlight=state.focus?.mode==="wing"&&state.focus.id===winner.id&&state.focus.until>now();
  if(winner.onFloor!==false&&!spotlight&&!swordFlying(winner,now()))withViewerFocus(c,winner,g=>{
-  g.save();g.translate(foot.x,foot.y+entry.y);g.scale(entry.sx,entry.sy);
-  dancer(g,0,0,s,winner,t,false,entry.falling);g.restore();
- },{x:foot.x-210*s-14,y:foot.y+entry.y-235*s-14,width:420*s+28,height:300*s+28});
+  drawArrival(g,winner,t,foot.x,foot.y,s,entry);
+ },entryBounds(foot.x,foot.y,s,entry));
  if(!swordFlying(winner,now())&&state.focus?.mode==="floor"&&state.focus.id===winner.id&&state.focus.until>now()){c.save();c.strokeStyle="#ff98c7";c.lineWidth=3;c.shadowBlur=14;c.shadowColor="#ff70b5";c.beginPath();c.ellipse(foot.x,foot.y,42*foot.scale,12*foot.scale,0,0,Math.PI*2);c.stroke();c.restore();}
  const tag=ClubCamera.project([x,h+395,z],pose);
  // Crests are badges: queue them so they draw over the disco ball and stage set.
@@ -1543,7 +1594,7 @@ function drawWorldScene(c,pose,t,party,backgroundReady=false){
  if(!backgroundReady)drawWorldBackground(c,pose,t,party);
  const [pink,cyan,purple]=palette,{pulse,beats}=rhythm(t),show=showLights(t),objects=[];
  const add=(point,draw)=>objects.push({depth:ClubCamera.project(point,pose).depth,draw});
- const performer=(id,point,draw)=>{const p=ClubCamera.project(point,pose),s=p.scale;withViewerFocus(c,{id},draw,{x:p.x-200*s-14,y:p.y-350*s-14,width:400*s+28,height:390*s+28});};
+ const performer=(id,point,draw)=>{const p=ClubCamera.project(point,pose),s=p.scale;withViewerFocus(c,{id},draw,{x:p.x-200*s-14,y:p.y-395*s-14,width:400*s+28,height:435*s+28});};
  // The wide backdrop and platform form the stage background, below its performers.
  (()=>{
   c.save();const behind=Math.cos(pose.yaw)<-.2;
@@ -1573,7 +1624,7 @@ function drawWorldScene(c,pose,t,party,backgroundReady=false){
   // Render the deck before all five people on it, including the back row's feet.
   if(state.dancers?.enabled!==false&&globalThis.Dancer3D?.ready){
    const dancers=DancerCatalog.formation(state.dancers,t*1000).sort((a,b)=>ClubCamera.project([b.x,b.y,b.z],pose).depth-ClubCamera.project([a.x,a.y,a.z],pose).depth);
-   for(const dancer of dancers)withViewerFocus(c,{id:'__stage3d_'+dancer.id},g=>Dancer3D.draw(g,dancer.id),Dancer3D.bounds(dancer.id));
+   for(const dancer of dancers)if(dancer.id!==Dancer3D.portrait?.id)withViewerFocus(c,{id:'__stage3d_'+dancer.id},g=>Dancer3D.draw(g,dancer.id),Dancer3D.bounds(dancer.id));
   }
  });
  add(DISCO_BALL,()=>drawDiscoBall(c,pose,t));
@@ -1604,7 +1655,7 @@ function render(ms){
  const flyingTop=state.top.flatMap((u,rank)=>u.onFloor!==false&&swordFlying(u,n)?[{u,base:PODIUMS[rank],...swordPosition(u,PODIUMS[rank],n)}]:[]);
  const crowd=[...positions,...flyingTop].map(world=>{
   const {u,x,y,z}=world,projected=ClubCamera.project([x,y,z],cameraPose);
-  return {u,world,x:projected.x,y:projected.y,s:size*projected.scale,depth:projected.depth,entry:world.flight?{falling:false}:entryPose(u,n)};
+  return {u,world,x:projected.x,y:projected.y,s:size*projected.scale,depth:projected.depth,entry:world.flight?{falling:false}:entryPose(u,n,projected.y,size*projected.scale,state.focus)};
  });
  const drawViewer=(c,{u,world,x,y,s,entry})=>{
   if(focused?.id===u.id)return;
@@ -1619,10 +1670,7 @@ function render(ms){
   }
   if(state.focus?.mode==="floor"&&state.focus.id===u.id&&state.focus.until>n){c.save();c.strokeStyle="#ff92c7";c.shadowColor="#ff72c0";c.shadowBlur=12;c.lineWidth=2;c.beginPath();c.ellipse(x,y,38*s,11*s,0,0,Math.PI*2);c.stroke();c.restore();}
   if(entry.falling){
-   ellipse(c,x,y+2,Math.max(5,25*s*(1+entry.y/1600)),4*s,"#0009");
-   c.save();c.globalAlpha*=.25;c.strokeStyle=palette[1];c.lineWidth=1.5;
-   for(const side of [-1,1])line(c,[[x+side*31*s,y+entry.y-60*s],[x+side*31*s,y+entry.y-145*s]],palette[1]+"80",1.5);
-   c.restore();
+   ellipse(c,x,y+2,Math.max(5,25*s*entry.progress),4*s,"#0009");
   }
   if(entry.impact>0){
    c.save();c.globalCompositeOperation="screen";c.globalAlpha*=entry.impact;
@@ -1630,16 +1678,19 @@ function render(ms){
    for(let j=0;j<8;j++){const a=j*Math.PI/4,d=(1-entry.impact)*75*s;ellipse(c,x+Math.cos(a)*d,y-7+Math.sin(a)*d*.25,2*s,2*s,palette[j%2]);}
    c.restore();
   }
-  c.save();c.translate(x,y+entry.y);c.scale(entry.sx,entry.sy);
-  dancer(c,Math.sin(t*2.2+u.seed)*3*energy,0,s,u,t,false,entry.falling);c.restore();c.restore();
+  drawArrival(c,u,t,x,y,s,entry,Math.sin(t*2.2+u.seed)*3*energy);c.restore();
  };
- const ordered=[...stageObjects,...blazeObjects(c,cameraPose,n,t),...crowd.map(v=>({depth:v.depth,focus:state.focus?.mode==="floor"&&state.focus.id===v.u.id&&state.focus.until>n,falling:v.entry.falling,draw:()=>withViewerFocus(c,v.u,g=>drawViewer(g,v),v.world.flight?undefined:{x:v.x-210*v.s-14,y:v.y+(v.entry.y||0)-235*v.s-14,width:420*v.s+28,height:300*v.s+28})}))].sort((a,b)=>Number(!!a.focus)-Number(!!b.focus)||Number(!!a.falling)-Number(!!b.falling)||b.depth-a.depth);
+ const ordered=[...stageObjects,...blazeObjects(c,cameraPose,n,t),...crowd.map(v=>({depth:v.depth,focus:state.focus?.mode==="floor"&&state.focus.id===v.u.id&&state.focus.until>n,falling:v.entry.falling,draw:()=>withViewerFocus(c,v.u,g=>drawViewer(g,v),v.world.flight?undefined:entryBounds(v.x,v.y,v.s,v.entry))}))].sort((a,b)=>Number(!!a.focus)-Number(!!b.focus)||Number(!!a.falling)-Number(!!b.falling)||b.depth-a.depth);
  ordered.forEach(object=>object.draw());
  for(const draw of crestQueue.splice(0))draw();
- if(state.dancers?.enabled!==false&&globalThis.Dancer3D?.ready)for(const dancer of DancerCatalog.formation(state.dancers,n))withViewerFocus(c,{id:'__stage3d_'+dancer.id},g=>Dancer3D.drawLabel(g,dancer.id),Dancer3D.bounds(dancer.id));
+ // Keep the highlighted dancer in front of the crowd, including the back row.
+ const portrait=globalThis.Dancer3D?.portrait;
+ canvas.classList.toggle('dancer-portrait',!!portrait);
  concertAtmosphere(c,cameraPose,t,party,true);
  floorHaze(c,cameraPose,t);
  if(christmasOn())ChristmasDecor.snow(c,cameraPose,t,clearBroadcast());
+ if(portrait)Dancer3D.draw(c,portrait.id);
+ if(state.dancers?.enabled!==false&&globalThis.Dancer3D?.ready)for(const dancer of DancerCatalog.formation(state.dancers,n))withViewerFocus(c,{id:'__stage3d_'+dancer.id},g=>Dancer3D.drawLabel(g,dancer.id),Dancer3D.bounds(dancer.id));
  if(focused){
   c.save();c.translate(0,-WING_REVEAL_LIFT);
   const g=c.createRadialGradient(360,880,20,360,880,230);g.addColorStop(0,palette[1]+"27");g.addColorStop(1,"transparent");rect(c,100,660,520,420,g);
@@ -1692,10 +1743,13 @@ function update(next){
  $("bpmValue").textContent=`${$("bpm").value} BPM`;$("energyValue").textContent=`${$("energy").value}%`;
  $("cameraPreset").value=state.settings.camera||0;
  $("cameraMotion").value=state.settings.cameraMotion==="sweep"?"sweep":"fixed";
+ if(!$("cameraSpeed").matches(":active"))$("cameraSpeed").value=state.settings.cameraSweepSpeed||1;
+ updateSweepLabel();
+ $("zoomOnJoin").checked=state.settings.zoomOnJoin!==false;
  if(document.activeElement!==$("cameraZoom"))$("cameraZoom").value=Math.round((state.settings.cameraZoom||1)*100);
  $("cameraZoomValue").textContent=`${$("cameraZoom").value}%`;
  $("broadcastMode").value=state.settings.broadcastMode||"clear";
- $("handProps").value=state.settings.handProps||"mixed";
+ $("handProps").value=state.settings.handProps==="none"?"none":"mixed";
  $("idleCleanup").checked=state.settings.idleCleanup!==false;
  $("christmasDecor").checked=state.settings.christmas!==false;
  const xmasRides=state.settings.rideMode==="christmas";
@@ -1708,7 +1762,10 @@ function update(next){
   btn.textContent=r?`${r.icon} ${sword.coins} xu · ${r.name}`:`${sword.tier===1?"⚡":sword.tier===2?"🪶":"♛"} ${sword.coins} xu · ${sword.name}`;
  }
  $("handProps").disabled=!state.features?.handProps;$("handProps").title=state.features?.handProps?"":"Chạy lại start.bat để dùng lựa chọn đạo cụ mới";
- for(const character of CharacterCatalog.characters.filter(c=>c.custom))$("btnCharacter_"+character.key).disabled=character.id>=(state.features?.characterCount||14);
+ const ids=state.features?.characterIds;
+ for(const character of CharacterCatalog.characters.filter(c=>c.custom)){
+  $("btnCharacter_"+character.key).disabled=ids?!ids.includes(character.id):character.id>=(state.features?.characterCount||14);
+ }
  if(control)updateDiagnostics();
  if(control)syncSimRecipients();
  globalThis.DancerControls?.update(state);
@@ -1862,8 +1919,25 @@ for(const sword of SwordCatalog.tiers)$(sword.coins===50?"btnSword":"btnSword"+s
   $("swordFeedback").textContent=result?.userId?`${result.nickname} nhận ${rideName} · ${sword.coins} xu mô phỏng. Các lượt bay diễn ra lần lượt.`:"Chưa gửi được lượt bay. Kiểm tra nhân vật đang chọn và máy chủ.";
  }finally{swordRequestPending=false;updateSimTotal();}
 };
-for(const character of CharacterCatalog.characters.filter(c=>c.custom)){const button=document.createElement("button");button.id="btnCharacter_"+character.key;button.textContent="+ "+character.name;button.onclick=async()=>{const requested=simDesiredRecipient,result=await command("character",{variant:character.id});rememberDemoSelection(result,requested);};$("characterButtons").append(button);}
-$("characterHint").textContent="Khán giả chat tên nhân vật để chọn; chat đổi nv để luân phiên "+CharacterCatalog.count+" mẫu. Mới: Gấu Hồng Phấn, Gấu Vàng Đại Gia, Nấm Tóc Xanh, Nấm Tóc Đỏ, Gấu Tím Mít Ướt, Mặt Hoạt Kê, Gấu Cao Bồi với floss, dab, đẩy nóc nhà, tưới nước, disco, cưỡi ngựa, sóng tay, bật nhảy dang tay. Gấu Đại Ca bật nhảy nện tay, Gấu Cười Điên xoay tay bão, Gấu Mít Ướt shuffle bật gối, Nấm Bão đấm chéo lực. Neuvillette đổi giữa đấm chéo, xoay tay và shuffle; Zhongli bật nhảy, nện tay và dậm chân. Mỗi người lệch nhịp riêng, mặc định các mẫu này nhảy tay không.";
+const selectable=CharacterCatalog.characters.filter(c=>c.custom);
+for(const character of selectable.sort((a,b)=>Number(!!b.sticker)-Number(!!a.sticker))){
+ const button=document.createElement("button");
+ button.id="btnCharacter_"+character.key;
+ button.textContent="+ "+character.name;
+ if(character.sticker){
+  button.className='meme-choice';
+  const icon=document.createElement('canvas');icon.width=icon.height=72;
+  icon.getContext('2d').drawImage(FloorArt.portrait(character.sticker),0,0,72,72);
+  button.prepend(icon);
+  button.title='Chat “'+character.aliases[2]+'” để chọn';
+ }
+ button.onclick=async()=>{
+  const requested=simDesiredRecipient,result=await command("character",{variant:character.id});
+  rememberDemoSelection(result,requested);
+ };
+ $("characterButtons").append(button);
+}
+$("characterHint").textContent="Chat tên nhân vật hoặc gõ “đổi nv” để chuyển giữa "+CharacterCatalog.count+" mẫu. Chọn nhanh meme bằng “shiba”, “mèo”, “hóng drama”, “ếch”, “tăng ca” hoặc “capy”.";
 for(const [id,action]of Object.entries({btnChat:"zoom",btnGift:"rose",btnFirework:"firework",btnLike:"like",btnBigGift:"galaxy",btnFollow:"follow"}))$(id).onclick=()=>command(action,{recipientId:simDesiredRecipient});
 $("bpm").oninput=()=>$("bpmValue").textContent=`${$("bpm").value} BPM`;
 $("energy").oninput=()=>$("energyValue").textContent=`${$("energy").value}%`;
@@ -1877,6 +1951,15 @@ $("christmasRides").onchange=()=>command("settings",{rideMode:$("christmasRides"
 $("btnReconnectTikfinity").onclick=()=>command("reconnectTikfinity");$("btnTestHey").onclick=()=>command("join");
 for(const [i,preset] of ClubCamera.presets.entries()){const option=document.createElement("option");option.value=i;option.textContent=preset.name;$("cameraPreset").append(option);}
 $("cameraPreset").onchange=()=>command("camera",Number($("cameraPreset").value));
+function updateSweepLabel(){
+ const speed=Number($("cameraSpeed").value),seconds=Math.round(ClubCamera.sweepPeriod/1000/speed);
+ $("cameraSpeedValue").textContent=speed.toLocaleString("vi-VN")+"×";
+ const duration=(seconds>=60?Math.floor(seconds/60)+" phút ":"")+(seconds%60?seconds%60+" giây":"");
+ $("cameraSpeedHint").textContent=($("cameraMotion").value==="fixed"?"Khi tiếp tục lia, một vòng mất ":"Một vòng lia mất ")+duration.trim()+".";
+}
+$("cameraSpeed").oninput=updateSweepLabel;
+$("cameraSpeed").onchange=()=>command("settings",{cameraSweepSpeed:Number($("cameraSpeed").value)});
+$("zoomOnJoin").onchange=()=>command("settings",{zoomOnJoin:$("zoomOnJoin").checked});
 $("cameraMotion").onchange=()=>command("settings",{cameraMotion:$("cameraMotion").value});
 $("btnResumeCamera").onclick=()=>command("settings",{cameraMotion:"sweep"});
 $("cameraZoom").oninput=()=>$("cameraZoomValue").textContent=`${$("cameraZoom").value}%`;

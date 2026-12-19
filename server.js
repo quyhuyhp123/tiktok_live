@@ -1,5 +1,6 @@
 "use strict";
 const http=require("http"),fs=require("fs"),path=require("path");
+const characterIds=require("./character-catalog").characters.map(c=>c.id);
 const {ClubState,AVATAR_HOST}=require("./engine");
 const {TikfinityBridge}=require("./tikfinity-bridge"),{SourceMonitor}=require("./source-monitor");
 if(typeof WebSocket!=="function"){console.error("Can Node.js 22 tro len. Cai dat tu https://nodejs.org");process.exit(1);}
@@ -21,7 +22,7 @@ async function writeState(){
   catch(e){console.error("Khong luu duoc diem:",e.message);}
   finally{saving=false;if(saveAgain){saveAgain=false;persist();}}
 }
-function snapshot(){return {...club.snapshot(),version:"18.9",features:{dancers3D:true,selectedSword:true,handProps:true,characterCount:require("./character-catalog").count},tikfinity:bridge.health.connected,connection:bridge.snapshot(),sources:sourceMonitor.snapshot()};}
+function snapshot(){return {...club.snapshot(),version:"18.16",features:{dancers3D:true,selectedSword:true,handProps:true,characterCount:characterIds.length,characterIds},tikfinity:bridge.health.connected,connection:bridge.snapshot(),sources:sourceMonitor.snapshot()};}
 // TikTok profile pictures are fetched here so the stage canvas stays same-origin.
 // Only URLs the engine already accepted from TikFinity (TikTok CDNs) are fetched.
 const avatarCache=new Map(),avatarPending=new Map();
@@ -55,20 +56,24 @@ async function serveAvatar(res,id){
 function send(res){res.write(`data: ${JSON.stringify(snapshot())}\n\n`);}
 function flushBroadcast(){clearTimeout(broadcastTimer);broadcastTimer=null;broadcastDue=0;const data=`data: ${JSON.stringify(snapshot())}\n\n`;for(const res of clients){if(res.writableLength>1e6){res.destroy();clients.delete(res);}else res.write(data);}}
 function broadcast(urgent=false,delay=70){
+  // Send the camera move with the arrival, before the periodic queue check.
+  if(club.welcomeTick())urgent=true;
   if(urgent){flushBroadcast();return;}
   // Keep the earliest pending deadline: a fast event pulls a slow diagnostics refresh forward.
   const due=Date.now()+delay;if(broadcastTimer&&broadcastDue<=due)return;
   clearTimeout(broadcastTimer);broadcastDue=due;broadcastTimer=setTimeout(flushBroadcast,delay);
 }
 const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/camera.js":"camera.js","/wing-catalog.js":"wing-catalog.js","/assets/fantasy-wings-extra.png":"assets/fantasy-wings-extra.png","/assets/stage-dancers.png":"assets/stage-dancers.png","/style.css":"style.css","/wings.css":"wings.css","/assets/fantasy-wings.png":"assets/fantasy-wings.png","/dance-controls.css":"dance-controls.css","/assets/meme-heads.png":"assets/meme-heads.png"};
+for(const name of ["faces","ivory"])files["/assets/stage-"+name+".png"]="assets/stage-"+name+".png";
 files["/assets/stage-dancers-roll.png"]="assets/stage-dancers-roll.png";
 files["/sword-catalog.js"]="sword-catalog.js";for(const sword of require("./sword-catalog").tiers)files["/assets/swords/"+sword.image]="assets/swords/"+sword.image;files["/firework-catalog.js"]="firework-catalog.js";
 files["/character-catalog.js"]="character-catalog.js";
 files["/christmas-decor.js"]="christmas-decor.js";
-for(const file of ["dancer-catalog.js","dancer-controls.js","dancers-3d.js","dancer-expression.js","dancers.css"])files["/"+file]=file;
+for(const file of ["floor-art.js","stage-duo.js","dancer-catalog.js","dancer-controls.js","dancers-3d.js","dancer-expression.js","dancers.css"])files["/"+file]=file;
 for(const file of ["three.module.js","three.core.js","GLTFLoader.js","BufferGeometryUtils.js","SkeletonUtils.js"])files["/vendor/three/"+file]="vendor/three/"+file;
 for(const model of require("./dancer-catalog").models)files["/model_3d/Nam/"+model.file]="model_3d/Nam/"+model.file;
-files["/assets/dance/reference-402b.mp3"]="assets/dance/reference-402b.mp3";
+for(const file of ["club.js","challenge.js","lang-la.js","common.js"])files["/choreography/"+file]="choreography/"+file;
+for(const {audio} of Object.values(require("./dancer-catalog").routines))files[audio]=audio.slice(1);
 for(const character of require("./character-catalog").characters)if(character.asset)files["/assets/characters/"+character.asset]="assets/characters/"+character.asset;
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".png":"image/png",".glb":"model/gltf-binary",".mp3":"audio/mpeg",".json":"application/json; charset=utf-8"};
 const server=http.createServer(async(req,res)=>{
@@ -121,10 +126,15 @@ const server=http.createServer(async(req,res)=>{
 });
 const heartbeat=setInterval(()=>{for(const res of clients)res.write(": heartbeat\n\n");},15000);
 const idleCleanup=setInterval(()=>{if(club.pruneIdle()){persist();broadcast(true);}},5000);idleCleanup.unref();
-const autoFirework=setInterval(()=>{const fired=club.autoFireworkTick(),blazed=club.autoBlazeTick();if(fired||blazed){persist();broadcast(true);}},250);autoFirework.unref();
+const stageTimer=setInterval(()=>{
+  const fired=club.autoFireworkTick(),blazed=club.autoBlazeTick(),welcome=club.welcomeTick();
+  if(fired||blazed)persist();
+  if(fired||blazed||welcome)broadcast(true);
+},250);
+stageTimer.unref();
 server.on("error",err=>{console.error(err.code==="EADDRINUSE"?`Cong ${PORT} dang duoc su dung. Mo http://127.0.0.1:${PORT}/?control=1 hoac dong server cu.`:err.message);process.exit(1);});
 server.listen(PORT,"127.0.0.1",()=>{console.log(`\nNEON ROOM - TikTok LIVE\nBang dieu khien: http://127.0.0.1:${PORT}/?control=1\nLIVE Studio 1080x1920: http://127.0.0.1:${PORT}/#tiktok.studio\nOBS 1080x1920: http://127.0.0.1:${PORT}/\nGiu cua so nay va TikFinity Desktop dang chay.\n`);bridge.start();});
-function shutdown(){clearInterval(heartbeat);clearInterval(autoFirework);clearInterval(idleCleanup);bridge.stop();clearTimeout(saveTimer);try{fs.writeFileSync(STATE_FILE,JSON.stringify(club.save()));}catch{}process.exit(0);}
+function shutdown(){clearInterval(heartbeat);clearInterval(stageTimer);clearInterval(idleCleanup);bridge.stop();clearTimeout(saveTimer);try{fs.writeFileSync(STATE_FILE,JSON.stringify(club.save()));}catch{}process.exit(0);}
 process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);
 
 

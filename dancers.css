@@ -8,3 +8,6 @@
 .dancer-toggle{display:flex;align-items:center;gap:9px;font-size:12px;line-height:1.6;margin:8px 0;color:#d5dcec}.dancer-toggle input{width:16px;height:16px;accent-color:#bfa1ff}
 #dancerGiftFields{display:grid;gap:10px;margin:18px 0 12px}.dancer-gift-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:12px;border:1px solid #ffffff14;border-radius:10px;background:#0f1422}
 .dancer-gift-field b{grid-column:1/-1;font-size:12px;color:#a9ebff}.dancer-gift-field input,.dancer-gift-field select{min-width:0;width:100%;padding:9px 8px;border:1px solid #ffffff20;border-radius:6px;background:#101421;color:#e9e6f7;font:inherit;font-size:11px}.dancer-gift-field select{grid-column:1/-1}.dancer-gift-field button{grid-column:1/-1;font-size:11px}#dancerGiftForm>button{width:100%}
+
+.stage-ui :is(.gift-note,.live-leaderboard,.dancer-gift-note){transition:opacity .24s}
+#club.dancer-portrait + .stage-ui :is(.gift-note,.live-leaderboard,.dancer-gift-note){opacity:0}

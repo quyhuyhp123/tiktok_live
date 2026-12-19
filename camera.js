@@ -11,13 +11,22 @@
  ];
  const angle=x=>Math.atan2(Math.sin(x),Math.cos(x));
  const sweepPeriod=200000;
+ const sweepSpeed=value=>Number.isFinite(value)?Math.min(5,Math.max(.5,Math.round(value*4)/4)):1;
+ function setSweepSpeed(settings,value,time=Date.now()){
+  if(!Number.isFinite(value))return;
+  const previousPeriod=settings.cameraSweepPeriod||sweepPeriod;
+  settings.cameraSweepSpeed=value;
+  migrateSweep(settings,previousPeriod,time);
+ }
  function migrateSweep(settings,previousPeriod,time=Date.now()){
-  if(Number.isFinite(settings.cameraSweepStartedAt)){
+  settings.cameraSweepSpeed=sweepSpeed(settings.cameraSweepSpeed);
+  const period=sweepPeriod/settings.cameraSweepSpeed;
+  if(previousPeriod!==period&&Number.isFinite(settings.cameraSweepStartedAt)){
    const reference=settings.cameraMotion==="fixed"&&Number.isFinite(settings.cameraSweepPausedAt)?settings.cameraSweepPausedAt:time;
    const phase=Math.max(0,reference-settings.cameraSweepStartedAt)/previousPeriod;
-   settings.cameraSweepStartedAt=reference-phase*sweepPeriod;
+   settings.cameraSweepStartedAt=reference-phase*period;
   }
-  settings.cameraSweepPeriod=sweepPeriod;
+  settings.cameraSweepPeriod=period;
  }
  function view(settings,time){
   const sweeping=settings.cameraMotion==="sweep";
@@ -76,5 +85,5 @@
   const scale=1060*(pose.zoom||1)/Math.max(80,depth);
   return {x:360+(pose.shiftX||0)+right*scale,y:500-up*scale,scale,depth};
  }
- return {presets,view,select,setMotion,migrateSweep,sweepPeriod,project};
+ return {presets,view,select,setMotion,setSweepSpeed,migrateSweep,sweepPeriod,project};
 });

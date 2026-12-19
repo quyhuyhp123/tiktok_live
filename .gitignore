@@ -9,6 +9,7 @@ image/
 references/
 preview-*.png
 preview-*.webm
+preview-*.mp4
 *.zip
 node_modules/
 .env

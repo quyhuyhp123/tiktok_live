@@ -32,14 +32,23 @@ function normalizeUser(data = {}) {
 const BLAZE_MS=8000,BLAZE_SALVOS=3,WING_FIREWORK_SALVOS=2,WING_BLAZE_COINS=50,SWORD_BLAZE_COINS=50,SWORD_BIG_COINS=50;
 class ClubState {
   constructor(saved = {}) {
-    this.users = new Map((saved.users || []).filter(u => u && u.id && !u.demo).map(u => {const tier=wingTierFor(u.coins);return [u.id, {...u,swordFlight:null,wingTier:tier,vip:!!u.vip||tier>0,wings:!!u.wings||tier>0,onFloor:false}];}));
+    this.users = new Map((saved.users || []).filter(u => u && u.id && !u.demo).map(u => {
+      const tier=wingTierFor(u.coins);
+      const variant=CharacterCatalog.definition(u.variant)?.id??(u.variant===11?28:u.variant===12?29:0);
+      return [u.id, {...u,variant,swordFlight:null,wingTier:tier,vip:!!u.vip||tier>0,wings:!!u.wings||tier>0,onFloor:false}];
+    }));
     this.settings = {name:"NEON ROOM", theme:"violet", camera:0, cameraZoom:1,cameraChangedAt:Date.now(),cameraMotion:"sweep",cameraSweepStartedAt:Date.now(),cameraSweepPeriod:ClubCamera.sweepPeriod,bpm:148, energy:1.4,broadcastMode:"clear",handProps:"mixed", ...saved.settings,autoCamera:false};
     if(!["clear","full"].includes(this.settings.broadcastMode))this.settings.broadcastMode="clear";
-    if(!["mixed","none","all"].includes(this.settings.handProps))this.settings.handProps="mixed";
+    if(this.settings.handProps!=="none")this.settings.handProps="mixed";
     this.settings.idleCleanup=this.settings.idleCleanup!==false;
     this.settings.christmas=this.settings.christmas!==false;
     if(!["sword","christmas"].includes(this.settings.rideMode))this.settings.rideMode="sword";
-    if(Number.isFinite(saved.settings?.cameraSweepStartedAt)&&saved.settings.cameraSweepPeriod!==ClubCamera.sweepPeriod){const previous=Number.isFinite(saved.settings.cameraSweepPeriod)&&saved.settings.cameraSweepPeriod>0?saved.settings.cameraSweepPeriod:240000;ClubCamera.migrateSweep(this.settings,previous);}
+    this.settings.zoomOnJoin=this.settings.zoomOnJoin!==false;
+    this.welcomeQueue=[];
+    const oldPeriod=saved.settings?.cameraSweepPeriod;
+    const previous=Number.isFinite(oldPeriod)&&oldPeriod>0?oldPeriod:
+      Number.isFinite(saved.settings?.cameraSweepStartedAt)?240000:ClubCamera.sweepPeriod;
+    ClubCamera.migrateSweep(this.settings,previous);
     this.lastEvent = "✦ Chào mừng đến với NEON ROOM";
     this.dancers=DancerCatalog.defaults(Date.now(),saved.dancers);
     this.autoFirework=null;this.autoBlaze=null;this.blazes=[];this.focus = null; this.effect = null; this.wingUnlock=null; this.heatUntil = 0; this.eventCount = 0; this.lastLiveEvent = 0;
@@ -56,7 +65,7 @@ class ClubState {
         const inactive = [...this.users.values()].filter(v => !v.onFloor).sort((a,b)=>a.lastSeen-b.lastSeen)[0];
         if (inactive) this.users.delete(inactive.id); else return null;
       }
-      u = {...user, variant:Math.floor(Math.random()*CharacterCatalog.count), coins:0, score:0, wings:false, wingTier:0, vip:false, demo, onFloor:false, seed:Math.random()*1000};
+      u = {...user, variant:CharacterCatalog.randomId(), coins:0, score:0, wings:false, wingTier:0, vip:false, demo, onFloor:false, seed:Math.random()*1000};
       this.users.set(u.id,u);
     }
     u.nickname = user.nickname; u.lastSeen = Date.now(); if(user.avatar)u.avatar=user.avatar;
@@ -75,14 +84,39 @@ class ClubState {
     const u=this.ensure({uniqueId:candidate.id,nickname:candidate.nickname},true);
     if(u){u.variant=candidate.variant;u.seed=candidate.seed;}return u;
   }
-  join(u) {
+  join(u,welcome=false) {
     if (!u || u.onFloor) return;
     if ([...this.users.values()].filter(v=>v.onFloor).length >= MAX_ON_FLOOR) {
       const oldest = [...this.users.values()].filter(v=>v.onFloor).sort((a,b)=>a.lastSeen-b.lastSeen)[0];
-      if (oldest) oldest.onFloor = false;
+      if(oldest){oldest.onFloor=false;this.cancelWelcome(oldest.id);}
     }
     u.onFloor = true;
     u.joinedAt = Date.now();
+    if(welcome&&this.settings.zoomOnJoin){
+      // A burst of arrivals should not turn into minutes of delayed close-ups.
+      this.welcomeQueue=this.welcomeQueue.filter(item=>item.id!==u.id&&item.expires>u.joinedAt);
+      if(this.welcomeQueue.length<4)this.welcomeQueue.push({id:u.id,ready:u.joinedAt,expires:u.joinedAt+13000});
+    }
+  }
+  cancelWelcome(id){
+    if(this.focus?.reason==="welcome"&&(!id||this.focus.id===id))this.focus=null;
+    if(!id)this.welcomeQueue=[];
+    else this.welcomeQueue=this.welcomeQueue.filter(item=>item.id!==id);
+  }
+  welcomeTick(time=Date.now()){
+    if(!this.settings.zoomOnJoin||!this.welcomeQueue.length)return false;
+    this.welcomeQueue=this.welcomeQueue.filter(item=>item.expires>time&&this.users.get(item.id)?.onFloor);
+    const first=this.welcomeQueue[0];
+    if(!first||first.ready>time||this.focus?.until>time||this.dancers.focus?.until>time||
+       this.settings.cameraOverrideUntil>time||this.blazes.some(b=>b.until>time)||
+       this.fireworks.some(f=>f.kind!=="rose"&&f.at+FireworkCatalog.lifetime>time))return false;
+    for(const viewer of this.users.values())if(viewer.onFloor&&viewer.swordFlight?.until>time)return false;
+    this.welcomeQueue.shift();
+    // Share the fall clock on the first broadcast. Queued arrivals get
+    // a regular close-up without replaying a landing that already finished.
+    const startedAt=time-first.ready<250?first.ready:time;
+    this.focus={id:first.id,mode:"floor",reason:"welcome",startedAt,until:startedAt+3000};
+    return true;
   }
   touchPresence(data,time=Date.now()){
     if(!data||typeof data!=='object')return false;
@@ -100,6 +134,7 @@ class ClubState {
   }
   zoom(u,mode="floor",duration=4000) {
     const startedAt=Date.now();
+    this.cancelWelcome(u.id);
     if(mode==="floor"&&this.focus?.mode==="wing"&&this.focus.until>startedAt)return;
     if(mode==="floor"&&this.focus?.mode==="floor"&&this.focus.id===u.id&&this.focus.until>startedAt){this.focus.until=startedAt+duration;return;}
     if(mode==="wing"&&u.swordFlight)u.swordFlight=SwordCatalog.pause(u.swordFlight,duration,startedAt);
@@ -142,14 +177,16 @@ class ClubState {
     this.eventCount++;
     if (!demo) this.lastLiveEvent=Date.now();
     if (event === "like") {const likes=Math.max(1,Math.min(20,positive(d.likeCount ?? d.count)));u.score += likes;this.heatUntil=Date.now()+4500;const time=Date.now();this.likes=[...this.likes.filter(l=>l.at>time-3000),{id:++this.serial,at:time,count:Math.min(15,likes)}].slice(-20);return true;}
-    this.join(u);
+    const welcome=(!demo||options.welcome===true)&&!(event==="chat"&&["camera","nho lai","zoom","to len"].includes(command));
+    this.join(u,welcome);
     if (event === "chat") {
+      if(command==="nho lai")this.cancelWelcome(u.id);
       if (["zoom","to len"].includes(command)) this.zoom(u);
       if (command === "nho lai" && this.focus?.id === u.id) this.focus=null;
-      if (["doi nv","doi nhan vat"].includes(command)) u.variant=(u.variant+1)%CharacterCatalog.count;
+      if (["doi nv","doi nhan vat"].includes(command)) u.variant=CharacterCatalog.nextId(u.variant);
       if(requestedCharacter)u.variant=requestedCharacter.id;
       if (command === "di vong") u.walkUntil=Date.now()+10000;
-      if (command === "camera") {ClubCamera.select(this.settings,(this.settings.camera+1)%ClubCamera.presets.length);this.focus=null;this.wingUnlock=null;}
+      if (command === "camera") {this.cancelWelcome();ClubCamera.select(this.settings,(this.settings.camera+1)%ClubCamera.presets.length);this.focus=null;this.wingUnlock=null;}
       u.danceUntil=Date.now()+5000; u.score+=5;
       this.lastEvent=`💬 ${u.nickname}: ${text(d.comment)}`;
     }
@@ -173,6 +210,10 @@ class ClubState {
       this.lastEvent=`${coins>=100?"🌌":"🎁"} ${u.nickname} tặng ${name} ×${count} · ${coins.toLocaleString("vi-VN")} ◆`;
       // 10 and 20 xu pick their own sword; any single gift of 50 xu or more flies Long Vương.
       const sword=dancerSlot||firework?null:SwordCatalog.forGift(coins)||(coins>=SWORD_BIG_COINS?SwordCatalog.forGift(SWORD_BIG_COINS):null);
+      if(dancerSlot||sword||firework){
+        if(this.focus?.reason==="welcome")this.focus=null;
+        this.cancelWelcome(u.id);
+      }
       // Small swords skip the wing reveal; Long Vương plays the reveal first, then takes off.
       const skipReveal=!!sword&&sword.coins<SWORD_BIG_COINS&&!(demo&&options.previewWing);
       if(skipReveal){
@@ -215,6 +256,7 @@ class ClubState {
   startBlaze(time=Date.now(),announce=true) {
     // Overlapping blazes merge into one longer blaze instead of restarting the ignition;
     // later ones (a queued sword ride) wait their turn.
+    if(this.focus?.reason==="welcome")this.focus=null;
     const now=Date.now();this.blazes=this.blazes.filter(b=>b.until>now);
     const current=this.blazes.find(b=>b.startedAt<=time&&b.until>=time);
     if(current)current.until=Math.max(current.until,time+BLAZE_MS);
@@ -237,7 +279,7 @@ class ClubState {
       this.lastEvent="✦ Sàn thử 36 người · Chat hey để tham gia";
     } else if (action==="join") {
       const u=value?.recipientId?this.demoRecipient(value.recipientId):this.ensure({uniqueId:`demo_${Date.now()}_${++this.serial}`,nickname:this.demoName()},true);
-      if(!u)return false;this.event({event:"chat",data:{uniqueId:u.id,nickname:u.nickname,comment:"hey"}},true);this.lastAddedId=u.id;
+      if(!u)return false;this.event({event:"chat",data:{uniqueId:u.id,nickname:u.nickname,comment:"hey"}},true,{welcome:true});this.lastAddedId=u.id;
     }
     else if (action==="zoom") {if(value?.recipientId&&!this.demoRecipient(value.recipientId))return false;const u=this.ensure(demoUser(value?.recipientId),true);this.join(u);this.zoom(u);}
     else if (action==="like") {if(value?.recipientId&&!this.demoRecipient(value.recipientId))return false;this.event({event:"like",data:{...demoUser(value?.recipientId),likeCount:Math.min(20,Math.max(1,Number(value?.count)||10))}},true);}
@@ -258,7 +300,7 @@ class ClubState {
       const character=CharacterCatalog.definition(value?.variant);if(!character)return false;
       const target=value.recipientId?this.users.get(value.recipientId):null;if(value.recipientId&&!target?.demo)return false;
       const u=target||this.ensure({uniqueId:`demo_character_${Date.now()}_${++this.serial}`,nickname:character.name},true);
-      if(!u)return false;u.variant=character.id;this.join(u);u.danceUntil=Date.now()+5000;this.lastCharacterId=u.id;this.lastEvent=`✦ ${character.name} đã vào sàn`;
+      if(!u)return false;u.variant=character.id;this.join(u,true);u.danceUntil=Date.now()+5000;this.lastCharacterId=u.id;this.lastEvent=`✦ ${character.name} đã vào sàn`;
     }
     else if (action==="blaze") this.startBlaze();
     else if (action==="autoBlaze") {
@@ -288,19 +330,24 @@ class ClubState {
     }
     else if (action==="clearDemo") {
       for(const [id,u] of this.users) if(u.demo) this.users.delete(id);
+      this.welcomeQueue=this.welcomeQueue.filter(item=>this.users.has(item.id));
       if(!this.users.has(this.focus?.id))this.focus=null;
       if(!this.users.has(this.wingUnlock?.userId))this.wingUnlock=null;
       this.effect=null;this.lastEvent="✦ Đã xóa người thử · Sẵn sàng đón khán giả";
     } else if(action==="dancerSettings") {if(!DancerCatalog.settings(this.dancers,value))return false;}
     else if(action==="dancerPlayback"){
-      if(!value||typeof value.playing!=="boolean"||value.seek!==undefined&&(!Number.isFinite(value.seek)||value.seek<0||value.seek>DancerCatalog.duration))return false;
-      const time=Date.now();
-      if(value.restart||value.seek!==undefined)this.dancers.startedAt=time-(value.seek||0)*1000;
-      else if(value.playing&&this.dancers.pausedAt)this.dancers.startedAt+=time-this.dancers.pausedAt;
+      if(!value||typeof value.playing!=="boolean")return false;
+      const time=Date.now(),current=DancerCatalog.clock(this.dancers,time);
+      const offset=value.restart?0:current.offset;
+      const track=value.restart?DancerCatalog.playlist[0]:current.routine;
+      if(value.seek!==undefined&&(!Number.isFinite(value.seek)||value.seek<0||value.seek>track.duration))return false;
+      if(value.restart||value.seek!==undefined)this.dancers.startedAt=time-(offset+(value.seek??0))*1000;
+      else if(this.dancers.pausedAt!==null)this.dancers.startedAt+=time-this.dancers.pausedAt;
       this.dancers.pausedAt=value.playing?null:time;
     }
     else if(action==="dancerTest"){
       if(!Number.isInteger(value)||value<1||value>5)return false;
+      if(this.focus?.reason==="welcome")this.focus=null;
       this.dancers.focus={slot:value,startedAt:Date.now(),until:Date.now()+5000,gifter:"Mô phỏng 5 xu"};
     }
     else if (action==="settings") {
@@ -310,15 +357,22 @@ class ClubState {
       if(typeof value?.name==="string")this.settings.name=value.name.trim().slice(0,28)||"NEON ROOM";
       if(["violet","emerald","rose"].includes(value?.theme))this.settings.theme=value.theme;
       if(["clear","full"].includes(value?.broadcastMode))this.settings.broadcastMode=value.broadcastMode;
-      if(["mixed","none","all"].includes(value?.handProps))this.settings.handProps=value.handProps;
+      if(["mixed","none","all"].includes(value?.handProps))this.settings.handProps=value.handProps==="none"?"none":"mixed";
       if(typeof value?.bpm==="number"&&Number.isFinite(value.bpm))this.settings.bpm=Math.round(Math.max(90,Math.min(180,value.bpm)));
       if(typeof value?.energy==="number"&&Number.isFinite(value.energy))this.settings.energy=Math.max(.6,Math.min(1.8,value.energy));
-      if(["sweep","fixed"].includes(value?.cameraMotion))ClubCamera.setMotion(this.settings,value.cameraMotion);
+      if(typeof value?.zoomOnJoin==="boolean"){
+        this.settings.zoomOnJoin=value.zoomOnJoin;
+        if(!value.zoomOnJoin)this.cancelWelcome();
+      }
+      if(Number.isFinite(value?.cameraSweepSpeed))ClubCamera.setSweepSpeed(this.settings,value.cameraSweepSpeed);
+      if(["sweep","fixed"].includes(value?.cameraMotion)){
+        this.cancelWelcome();ClubCamera.setMotion(this.settings,value.cameraMotion);
+      }
       this.settings.autoCamera=false;
       if(typeof value?.cameraZoom==="number"&&Number.isFinite(value.cameraZoom))this.settings.cameraZoom=Math.max(.7,Math.min(1.3,value.cameraZoom));
-    } else if (action==="camera") {if(!ClubCamera.select(this.settings,value===undefined?(this.settings.camera+1)%ClubCamera.presets.length:value))return false;this.focus=null;this.wingUnlock=null;}
+    } else if (action==="camera") {if(!ClubCamera.select(this.settings,value===undefined?(this.settings.camera+1)%ClubCamera.presets.length:value))return false;this.cancelWelcome();this.focus=null;this.wingUnlock=null;}
     else if (action==="drop") {this.effect={type:"party",userId:null,id:++this.serial,until:Date.now()+8000};this.lastEvent="⚡ BASS DROP · CẢ SÀN CÙNG QUẨY!";}
-    else if (action==="reset") {this.users.clear();this.focus=null;this.fireworks=[];this.likes=[];this.effect=null;this.wingUnlock=null;this.dancers.focus=null;this.seen.clear();this.cooldowns.clear();this.eventCount=0;this.lastLiveEvent=0;this.lastEvent="✦ Phiên mới · Đêm nay bạn là tâm điểm";}
+    else if (action==="reset") {this.users.clear();this.cancelWelcome();this.focus=null;this.fireworks=[];this.likes=[];this.effect=null;this.wingUnlock=null;this.dancers.focus=null;this.seen.clear();this.cooldowns.clear();this.eventCount=0;this.lastLiveEvent=0;this.lastEvent="✦ Phiên mới · Đêm nay bạn là tâm điểm";}
     else return false;
     return true;
   }
